@@ -28,7 +28,8 @@ Risk:
 - Islem basina risk: %1
 - Kaldirac: max 5x (sabit 5x kullanilir)
 - Stop-loss: giristen %1,0 uzaklikta, take-profit: %2,0 (2:1)
-- Gunluk max zarar %3 olunca o gun yeni islem acilmaz.
+- Gunluk zarar limiti YOK — bot zararda da durmadan calisir
+  (Patron 2026-12-08: "gunluk limit yok hep calissin").
 - Max 5 acik pozisyon, max tutma 120 dakika.
 - Islem ucreti varsayimi: gidis-donus toplam %0,10 (notional uzerinden).
 
@@ -47,6 +48,7 @@ import math
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -165,10 +167,11 @@ def fetch_universe() -> list[dict]:
     return coins
 
 
-def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT) -> list[dict]:
-    """5dk mumlar. OKX en yeniden eskiye doner; biz eskiye gore siralariz."""
+def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> list[dict]:
+    """Mumlar. OKX en yeniden eskiye doner; biz eskiye gore siralariz.
+    bar: 5m / 15m / 1h gibi (15m ve 1h trend modulleri icin de kullanilir)."""
     data = okx_get("/api/v5/market/candles",
-                   {"instId": inst_id, "bar": BAR, "limit": str(limit)})["data"]
+                   {"instId": inst_id, "bar": bar, "limit": str(limit)})["data"]
     candles = []
     for row in data:
         # [ts, open, high, low, close, vol, volCcy, volCcyQuote, confirm]
@@ -184,6 +187,82 @@ def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT) -> list[dict]:
         })
     candles.sort(key=lambda c: c["ts"])
     return candles
+
+
+# --- Ek modül verileri (BEKLİYOR 6 modül için, public API, key yok) ---
+# Her fonksiyon hata verirse None doner; o sembol icin ilgili modul
+# BEKLIYOR kalir (sahte oy yok). Alim-satim mantigina hic dokunmazlar,
+# sadece paneldeki 6 modul icin gercek veri saglarlar.
+def fetch_trend(inst_id: str, bar: str) -> str | None:
+    """15m / 1h EMA 9/21 yonu: YUKARI / ASAGI / YATAY (kapanmis mumlarla)."""
+    try:
+        candles = fetch_candles(inst_id, limit=40, bar=bar)
+        if candles and not candles[-1].get("confirm", True):
+            candles = candles[:-1]
+        if len(candles) < 30:
+            return None
+        closes = [c["close"] for c in candles]
+        e9, e21 = ema(closes, 9)[-1], ema(closes, 21)[-1]
+        if e9 > e21:
+            return "YUKARI"
+        if e9 < e21:
+            return "ASAGI"
+        return "YATAY"
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_orderbook_imbalance(inst_id: str) -> float | None:
+    """Order book bid/ask dengesizligi: -1.0 (satici agirlikli) .. +1.0 (alici agirlikli)."""
+    try:
+        data = okx_get("/api/v5/market/books", {"instId": inst_id, "sz": "20"})["data"][0]
+        bids = sum(float(b[1]) for b in data.get("bids", []))
+        asks = sum(float(a[1]) for a in data.get("asks", []))
+        total = bids + asks
+        if total <= 0:
+            return None
+        return round((bids - asks) / total, 4)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_funding_rate(inst_id: str) -> float | None:
+    """Funding rate (8 saatlik). Pozitif = long'lar short'lara oder."""
+    try:
+        data = okx_get("/api/v5/public/funding-rate", {"instId": inst_id})["data"][0]
+        return float(data.get("fundingRate"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_open_interest(inst_id: str) -> float | None:
+    """Acik pozisyon (open interest, baz varlik cinsinden)."""
+    try:
+        data = okx_get("/api/v5/public/open-interest", {"instId": inst_id})["data"][0]
+        return float(data.get("oiCcy") or data.get("oi"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_extra(inst_id: str, prev_oi: float | None) -> dict:
+    """Bir coin icin 6 ek modul verisini tek yerden cek (trend_15m/1h,
+    orderbook, funding, open interest + degisimi). Her alt cagri kendi
+    icinde guvenlidir; basarisiz olan alan None kalir."""
+    oi_now = fetch_open_interest(inst_id)
+    oi_change = None
+    if oi_now is not None and prev_oi:
+        try:
+            oi_change = round((oi_now - prev_oi) / prev_oi * 100, 4)
+        except (TypeError, ZeroDivisionError):
+            oi_change = None
+    return {
+        "trend_15m": fetch_trend(inst_id, "15m"),
+        "trend_1h": fetch_trend(inst_id, "1H"),  # OKX saatlik bar "1H" (buyuk H)
+        "ob_imbalance": fetch_orderbook_imbalance(inst_id),
+        "funding_rate": fetch_funding_rate(inst_id),
+        "oi": oi_now,
+        "oi_change_pct": oi_change,
+    }
 
 
 # --- Indikatorler -------------------------------------------------------
@@ -286,6 +365,9 @@ def default_state() -> dict:
         "open_positions": [],
         "recent_trades": [],
         "signals": {},
+        # Kapanis yoneticisi (close_position modulu): her tur calisir,
+        # kontrol edilen pozisyon sayisi + kapanis nedenleri gercek veridir.
+        "close_manager": {"checked": 0, "closed": 0, "reasons": {}, "updated_at": None},
         "market": [],
         "universe": {
             "total": 0,
@@ -475,11 +557,25 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
 
 
 def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
-    """Acik pozisyonlari SL/TP, sinyal donusu ve max sure ile kontrol et."""
+    """Acik pozisyonlari SL/TP, sinyal donusu ve max sure ile kontrol et.
+    Kontrol edilen pozisyon sayisi + kapanis nedenleri state['close_manager']
+    alanina yazilir; paneldeki close_position modulu bu gercek veriden
+    beslenir (sahte oy yok)."""
+    checked = 0
+    closed = 0
+    reasons: dict[str, int] = {}
     for pos in list(state["open_positions"]):
         info = price_by_inst.get(pos["instId"])
         if not info:
             continue
+        checked += 1
+
+        def _close(p, exit_price, reason):
+            nonlocal closed
+            close_position(state, p, exit_price, reason)
+            closed += 1
+            reasons[reason] = reasons.get(reason, 0) + 1
+
         last = info["last"]
         high = info["high"]
         low = info["low"]
@@ -491,28 +587,32 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         # SL / TP — mumun high/low'u ile kontrol (kapanisi beklemeden)
         if pos["direction"] == "LONG":
             if low <= pos["stop_loss"]:
-                close_position(state, pos, pos["stop_loss"], "STOP-LOSS")
+                _close(pos, pos["stop_loss"], "STOP-LOSS")
                 continue
             if high >= pos["take_profit"]:
-                close_position(state, pos, pos["take_profit"], "TAKE-PROFIT")
+                _close(pos, pos["take_profit"], "TAKE-PROFIT")
                 continue
         else:  # SHORT
             if high >= pos["stop_loss"]:
-                close_position(state, pos, pos["stop_loss"], "STOP-LOSS")
+                _close(pos, pos["stop_loss"], "STOP-LOSS")
                 continue
             if low <= pos["take_profit"]:
-                close_position(state, pos, pos["take_profit"], "TAKE-PROFIT")
+                _close(pos, pos["take_profit"], "TAKE-PROFIT")
                 continue
         # Sinyal donusu: ters yon sinyali geldiyse kapat
         sig = state.get("signals", {}).get(pos["symbol"], {})
         sig_dir = sig.get("signal")
         if sig_dir in ("LONG", "SHORT") and sig_dir != pos["direction"]:
-            close_position(state, pos, last, "SINYAL DONUSU")
+            _close(pos, last, "SINYAL DONUSU")
             continue
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
         if age_min >= MAX_HOLD_MINUTES:
-            close_position(state, pos, last, "MAX SURE (120 dk)")
+            _close(pos, last, "MAX SURE (120 dk)")
+
+    # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
+    state["close_manager"] = {"checked": checked, "closed": closed,
+                              "reasons": reasons, "updated_at": now_iso()}
 
 
 # --- Ana dongu --------------------------------------------------------------
@@ -585,6 +685,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     u = state["universe"]
     total_batches = u.get("total_batches") or math.ceil(len(tradable) / BATCH_SIZE)
     scanned: list[str] = []
+    scanned_inst: dict[str, str] = {}
+    prev_ois: dict[str, float | None] = {}
     new_signals = 0
     for _ in range(max(scan_batches, 1)):
         batch_idx = u.get("batch_index", 0) % total_batches
@@ -601,6 +703,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 last = candles[-1]
                 price_by_inst[coin["instId"]] = {
                     "last": last["close"], "high": last["high"], "low": last["low"]}
+                # OI degisimi icin onceki turun OI degerini sakla (sinyal
+                # ezilmeden once); ek veriler dongu sonunda paralel cekilir.
+                prev_ois[coin["symbol"]] = state["signals"].get(coin["symbol"], {}).get("oi")
                 state["signals"][coin["symbol"]] = {
                     **info,
                     "instId": coin["instId"],
@@ -608,6 +713,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                     "scanned_at": now_iso(),
                 }
                 scanned.append(coin["symbol"])
+                scanned_inst[coin["symbol"]] = coin["instId"]
                 new_signals += 1
                 time.sleep(0.15)
             except Exception as e:  # noqa: BLE001
@@ -615,6 +721,21 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         u["batch_index"] = (batch_idx + 1) % total_batches
         if u["batch_index"] == 0:
             u["last_full_sweep_at"] = now_iso()
+    # --- Ek modul verileri: sadece bu tur taranan coinler, PARALEL ---
+    # Seri cekim turu 4-5 kat uzatiyordu (12 batch ~16 dk > 15 dk tetikleme);
+    # 8 paralel isciyle ayni veri ~10 sn'de cekilir. Sinyal / SL / TP /
+    # pozisyon mantigina dokunulmaz; hata veren alan None kalir.
+    if scanned:
+        def _extra(sym: str) -> tuple[str, dict]:
+            try:
+                return sym, fetch_extra(scanned_inst[sym], prev_ois.get(sym))
+            except Exception:  # noqa: BLE001
+                return sym, {}
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for sym, extra in ex.map(_extra, scanned):
+                if extra:
+                    state["signals"].setdefault(sym, {}).update(extra)
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(state.get("signals", {}))
 
