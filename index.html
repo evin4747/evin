@@ -69,19 +69,6 @@ tr:hover td{background:var(--panel2)}
 .tickeritem b{font-size:11px}
 .tickeritem small{display:block;color:var(--muted);font-size:9px;margin-top:5px}
 tr[data-sym]{cursor:pointer}
-.mi{display:grid;grid-template-columns:1fr;gap:8px}
-.mirow{border:1px solid var(--line2);border-radius:10px;padding:7px 10px;background:#f8fafc}
-.mirow .mh{display:flex;justify-content:space-between;font-size:9px;color:var(--muted);letter-spacing:.8px}
-.mirow .mv{font-size:16px;font-weight:800;margin:3px 0}
-.mirow canvas{width:100%;height:26px;display:block}
-.shell{display:grid;grid-template-columns:250px minmax(0,1fr) 300px;gap:10px;align-items:stretch;padding:10px 14px}
-.shell .mid{position:relative;min-height:260px}
-#sphere{width:100%;height:100%;min-height:260px;display:block}
-.sphere-label{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
-.sphere-label b{font-size:24px;letter-spacing:1px}
-.sphere-label small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
-.orbitrow{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line2);border-radius:10px;margin-bottom:8px;background:#f8fafc;font-size:11px}
-.orbitrow b{font-size:11px}
 .tag{padding:2px 7px;border-radius:4px;font-weight:700;font-size:10px}
 .tag.long{background:#e6f7f0;color:var(--green)}
 .tag.short{background:#fdeef0;color:var(--red)}
@@ -107,47 +94,41 @@ tr[data-sym]{cursor:pointer}
 .warn{background:#fff8e6;border:1px solid #f0d9a0;color:#7a5a12;border-radius:12px;padding:9px 12px;font-size:11px;margin-bottom:10px;line-height:1.5}
 .footer{text-align:center;color:var(--muted);font-size:10px;padding:12px}
 /* ---- ÜST NEURAL SHELL (koyu, referans panel tarzı) ---- */
-.nshell{background:linear-gradient(180deg,#070d18,#04070e);border:1px solid #16233a;color:#dbe7f5}
-.nshellhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid #16233a}
-.nshellhead .heading{font-size:13px;color:#4dd8ff;letter-spacing:1.5px}
+.nshell{background:#fff;border:1px solid var(--line);color:var(--text)}
+.nshellhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid var(--line)}
+.nshellhead .heading{font-size:13px;color:var(--green);letter-spacing:1.5px}
 .nshellhead .livebadge{background:#079b70}
-.nshellmeta{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#7d93ad}
-.nshellmeta b{color:#eaf2fb}
+.nshellmeta{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.nshellmeta b{color:var(--text)}
 .nshellbody{display:grid;grid-template-columns:250px minmax(0,1fr) 300px;gap:12px;padding:12px 14px;align-items:stretch}
-.ns-col-title{font-size:9px;letter-spacing:1.5px;color:#7d93ad;margin-bottom:8px}
-.ns-input{border:1px solid #16233a;border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(13,25,45,.55)}
-.ns-input .mh{display:flex;justify-content:space-between;font-size:9px;color:#7d93ad;letter-spacing:.8px}
+.ns-col-title{font-size:9px;letter-spacing:1.5px;color:var(--muted);margin-bottom:8px}
+.ns-input{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:#f8fafc}
+.ns-input .mh{display:flex;justify-content:space-between;font-size:9px;color:var(--muted);letter-spacing:.8px}
 .ns-input .mv{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;margin-top:3px}
-.ns-input .msub{font-size:9px;color:#5b718c;margin-top:2px}
+.ns-input .msub{font-size:9px;color:var(--muted);margin-top:2px}
 .ns-mid{position:relative;min-height:300px}
 #nsphere{width:100%;height:100%;min-height:300px;display:block}
 .ns-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
 .ns-center b{font-size:26px;letter-spacing:1px}
-.ns-center small{display:block;color:#7d93ad;font-size:10px;margin-top:4px}
+.ns-center small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
 .ns-orbit{max-height:300px;overflow-y:auto;padding-right:4px}
 .ns-orbit::-webkit-scrollbar{width:5px}
-.ns-orbit::-webkit-scrollbar-thumb{background:#1c2f4d;border-radius:3px}
-.ns-orow{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #16233a;border-radius:8px;margin-bottom:5px;background:rgba(13,25,45,.55);font-size:10px}
+.ns-orbit::-webkit-scrollbar-thumb{background:#d8dee6;border-radius:3px}
+.ns-orow{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:#fff;font-size:10px}
 .ns-orow .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-.ns-orow .dot.live{background:#22c55e;box-shadow:0 0 6px #22c55e;animation:pulse 1.6s infinite}
+.ns-orow .dot.live{background:#079b70;box-shadow:0 0 6px #079b70;animation:pulse 1.6s infinite}
 .ns-orow .dot.wait{background:#bd8b21}
 .ns-orow b{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ns-orow .nm{color:#7d93ad;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ns-orow .nm{color:var(--muted);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ns-orow .st{margin-left:auto;text-align:right;flex:0 0 auto;font-weight:800;font-size:9px}
-.ns-orow .vt{color:#7d93ad;font-weight:400;font-size:9px}
-.nshellfoot{padding:0 14px 11px;font-size:10px;color:#5b718c}
+.ns-orow .vt{color:var(--muted);font-weight:400;font-size:9px}
+.nshellfoot{padding:0 14px 11px;font-size:10px;color:var(--muted)}
 @media(max-width:1100px){.nshellbody{grid-template-columns:1fr 1fr}.ns-mid{grid-column:1/-1;order:-1}}
 @media(max-width:850px){.nshellbody{grid-template-columns:1fr}.nshellmeta{margin-left:0}}
 .pulse{width:11px;height:11px;border-radius:50%;background:#079b70;flex:0 0 auto;box-shadow:0 0 0 0 rgba(7,155,112,.5);animation:pulse 1.6s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(7,155,112,.55)}70%{box-shadow:0 0 0 9px rgba(7,155,112,0)}100%{box-shadow:0 0 0 0 rgba(7,155,112,0)}}
 .livebadge{background:#079b70;color:#fff;border-radius:20px;padding:4px 10px;font-size:10px;font-weight:800;letter-spacing:1px}
-.modgrid{display:flex;flex-wrap:wrap;gap:6px}
-.modchip{border:1px solid var(--line2);border-radius:8px;padding:6px 8px;font-size:10px;background:#f8fafc}
-.modchip b{display:block;font-size:10px}
-.modchip small{color:var(--muted)}
-.modchip.on{border-color:#079b70;background:#f1fbf7}
-.modchip.off{border-color:#e6eaee}
-@media(max-width:1100px){.grid3{grid-template-columns:1fr 1fr}.grid3>.card:last-child{grid-column:1/-1}.shell{grid-template-columns:1fr}.shell .mid{min-height:240px}.capital b{font-size:22px}}
+@media(max-width:1100px){.grid3{grid-template-columns:1fr 1fr}.grid3>.card:last-child{grid-column:1/-1}.capital b{font-size:22px}}
 @media(max-width:850px){.grid2{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.pnl-big{font-size:32px}.capital{border-left:0;padding-left:0}.capital b{font-size:22px}.log{grid-template-columns:44px 46px 54px minmax(0,1fr);gap:5px;font-size:9px}}
 </style>
 </head>
@@ -183,18 +164,18 @@ tr[data-sym]{cursor:pointer}
  <div class="nshellbody">
   <div>
    <div class="ns-col-title">MODEL INPUTS · CANLI VERİ</div>
-   <div id="nsInputs"><div class="muted" style="color:#7d93ad;font-size:11px">Model girdileri yükleniyor…</div></div>
+   <div id="nsInputs"><div class="muted" style="color:var(--muted);font-size:11px">Model girdileri yükleniyor…</div></div>
   </div>
   <div class="ns-mid">
    <canvas id="nsphere"></canvas>
    <div class="ns-center"><b id="nsphereLead">—</b><small id="nsphereLeadSub">piyasa eğilimi</small></div>
   </div>
   <div>
-   <div class="ns-col-title">MODULE ORBIT · 27 MODÜL</div>
-   <div class="ns-orbit" id="topModGrid"><div style="color:#7d93ad;font-size:11px">Modüller yükleniyor…</div></div>
+   <div class="ns-col-title">MODÜL KOMUTLARI · 27 MODÜL</div>
+   <div class="ns-orbit" id="topModGrid"><div style="color:var(--muted);font-size:11px">Modüller yükleniyor…</div></div>
   </div>
  </div>
- <div class="nshellfoot">Yeşil nokta = AKTİF · Sarı nokta = verisi olmadığı için BEKLİYOR. Oylar EVİN signals verisinden türetilir, uydurma oy yok. Küre dönen sinir ağıdır; merkezdeki yön, 27 modülün oy toplamını gösterir.</div>
+ <div class="nshellfoot">Küre bir beyindir: 27 modülün her biri kürenin içinde bir düğümdür. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, önündeki düğümün adı yanında yazar. Merkezdeki yön, 27 modülün oy toplamıdır.</div>
 </section>
 
 <div class="grid3">
@@ -229,30 +210,6 @@ tr[data-sym]{cursor:pointer}
   <div class="sidepad"><canvas class="chart" id="edgeCanvas" height="120"></canvas><div class="muted" id="edgeNote">—</div></div>
  </section>
 </div>
-
-<section class="card">
- <div class="cardhead"><div><div class="heading">◆ QUANT NEURAL MESH · NEURAL SHELL</div><div class="sub">Model girdileri · dönen analiz küresi · Fill Orbit</div></div><div class="sub" id="meshcount">Bot verisi bekleniyor</div></div>
- <div class="shell">
-  <div>
-   <div class="muted" style="font-size:9px;letter-spacing:1.2px;margin-bottom:8px">MODEL INPUTS</div>
-   <div class="mi" id="modelInputs"></div>
-  </div>
-  <div class="mid">
-   <canvas id="sphere"></canvas>
-   <div class="sphere-label"><b id="sphereLead">—</b><small id="sphereLeadSub">piyasa eğilimi</small></div>
-  </div>
-  <div>
-   <div class="muted" style="font-size:9px;letter-spacing:1.2px;margin-bottom:8px">FILL ORBIT · AÇIK POZİSYONLAR</div>
-   <div id="fillOrbit"><div class="empty">Açık pozisyon yok</div></div>
-   <div class="muted" style="margin-top:8px" id="orbitNote">—</div>
-  </div>
- </div>
- <div class="sidepad" style="border-top:1px solid var(--line)">
-  <div class="muted" style="font-size:9px;letter-spacing:1.2px;margin-bottom:8px" id="modTitle">AKTİF MODÜLLER</div>
-  <div class="modgrid" id="modGrid"></div>
-  <div class="muted" style="margin-top:8px">Oylar EVİN signals verisinden türetilir. 15 dk / 1 sa trend, orderbook, funding ve open interest EVİN state.json'unda olmadığı için BEKLİYOR gösterilir — uydurma oy yok. Sistem modülleri (evren tarama, likidite filtresi, marjin kontrolü vb.) evren/risk verisinden türetilir.</div>
- </div>
-</section>
 
 <div class="grid2">
  <section>
@@ -521,38 +478,7 @@ function renderMarket(){
 /* ---- NEURAL SHELL: dönen noktalı küre (saf canvas) ---- */
 const SPHERE_PTS=[];
 (function(){ const N=240; for(let i=0;i<N;i++){ const y=1-(i/(N-1))*2; const r=Math.sqrt(Math.max(0,1-y*y)); const th=i*2.399963; SPHERE_PTS.push([Math.cos(th)*r,y,Math.sin(th)*r]); } })();
-let sphereAngle=0, sphereLead='—', sphereLeadPct=0;
 const CALM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
-function drawSphere(){
-  const cv=$('sphere'); if(!cv) return;
-  const box=cv.parentElement, w=box.clientWidth||320, h=box.clientHeight||340;
-  const dpr=window.devicePixelRatio||1;
-  if(cv.width!==Math.round(w*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
-  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-  const R=Math.min(w,h)/2-18, cx=w/2, cy=h/2;
-  sphereAngle+=CALM?0:0.0035;
-  const ca=Math.cos(sphereAngle), sa=Math.sin(sphereAngle);
-  const proj=SPHERE_PTS.map(p=>{
-    const x=p[0]*ca+p[2]*sa, z=-p[0]*sa+p[2]*ca, y=p[1];
-    return {x:cx+x*R, y:cy+y*R, z, s:(z+1)/2};
-  });
-  ctx.strokeStyle='rgba(52,120,200,0.18)'; ctx.lineWidth=1;
-  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.32,0,0,Math.PI*2); ctx.stroke();
-  for(let i=0;i<proj.length;i++) for(let j=i+1;j<Math.min(proj.length,i+4);j++){
-    const a=proj[i], b=proj[j];
-    if(Math.abs(a.z-b.z)<0.35 && Math.hypot(a.x-b.x,a.y-b.y)<R*0.45){
-      ctx.strokeStyle=`rgba(52,120,200,${0.08+0.14*a.s})`; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
-    }
-  }
-  proj.forEach(p=>{
-    const col=p.z>0?'#2563eb':'#3478c8';
-    ctx.fillStyle=col; ctx.globalAlpha=0.35+0.65*p.s;
-    ctx.beginPath(); ctx.arc(p.x,p.y,0.8+1.4*p.s,0,Math.PI*2); ctx.fill();
-  });
-  ctx.globalAlpha=1;
-  if(!CALM) requestAnimationFrame(drawSphere);
-}
 function drawSpark(cvId,vals,color){
   const cv=document.getElementById(cvId); if(!cv||!vals||vals.length<2) return;
   const w=cv.clientWidth||220, h=26, dpr=window.devicePixelRatio||1;
@@ -647,32 +573,6 @@ async function drawChart(d){
   }
   svg.innerHTML=out;
 }
-function renderModelInputs(d){
-  const sigs=Object.values(d.signals||{});
-  const top=sigs.slice().sort((a,b)=>(b.vol_usdt_24h||0)-(a.vol_usdt_24h||0)).slice(0,20);
-  const btcRaw=(d.signals||{}).BTC||{};
-  /* BTC fiyatı canlı ticker'dan (varsa); EMA/momentum state.json'dan. */
-  const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
-  const emaDiff=s=>((s.ema9-s.ema21)/(s.ema21||1)*100);
-  const priceRef=btc.price!=null&&btc.ema21?((btc.price-btc.ema21)/btc.ema21*100):0;
-  const mom=btc.momentum_pct||0;
-  const accel=btc.ema9!=null&&btc.ema21?emaDiff(btc):0;
-  const longs=sigs.filter(s=>s.signal==='LONG').length, shorts=sigs.filter(s=>s.signal==='SHORT').length;
-  const flow=(longs+shorts)?((longs-shorts)/(longs+shorts)*100):0;
-  const fair=btc.ema21||btc.price||0;
-  const fairPct=btc.price!=null&&fair?((btc.price-fair)/fair*100):0;
-  const askVol=btc.volume_ratio||0;
-  const rows=[
-    {label:'PRICE VS REF',sub:'BTC fiyat − EMA 21',val:(priceRef>=0?'+':'')+priceFmt(priceRef)+' %',col:priceRef>=0?'#079b70':'#df4560',series:top.map(emaDiff),id:'spark0'},
-    {label:'MOMENTUM',sub:'BTC momentum % / 5 mum',val:(mom>=0?'+':'')+mom.toFixed(2)+' %',col:mom>=0?'#079b70':'#df4560',series:top.map(s=>s.momentum_pct||0),id:'spark1'},
-    {label:'ACCELERATION',sub:'EMA ayrışması % (EMA9−EMA21)',val:(accel>=0?'+':'')+accel.toFixed(2)+' %',col:accel>=0?'#2563eb':'#bd8b21',series:top.map(emaDiff),id:'spark2'},
-    {label:'ORDER-FLOW IMB.',sub:'LONG vs SHORT sinyal dengesi',val:(flow>=0?'+':'')+flow.toFixed(0)+' %',col:flow>=0?'#079b70':'#df4560',series:top.map(s=>s.signal==='LONG'?1:s.signal==='SHORT'?-1:0),id:'spark3'},
-    {label:'FAIR P',sub:'BTC EMA 21 (adil fiyat)',val:priceFmt(fair)+' · '+(fairPct>=0?'+':'')+fairPct.toFixed(2)+' %',col:'#bd8b21',series:top.map(s=>s.ema21||0),id:'spark4'},
-    {label:'BOOK ASK',sub:'BTC hacim oranı ×',val:'×'+askVol.toFixed(2),col:'#6d5bd0',series:top.map(s=>s.volume_ratio||0),id:'spark5'},
-  ];
-  $('modelInputs').innerHTML=rows.map(r=>`<div class="mirow"><div class="mh"><span>${r.label}</span><span>${esc(r.sub)}</span></div><div class="mv" style="color:${r.col}">${esc(r.val)}</div><canvas id="${r.id}"></canvas></div>`).join('');
-  rows.forEach(r=>drawSpark(r.id,r.series,r.col));
-}
 /* ---- ÜST NEURAL SHELL: solda canlı model girdileri, sağda modül yörüngesi ---- */
 function renderTopModules(d, mods){
   const grid=$('topModGrid'); if(!grid) return;
@@ -698,26 +598,36 @@ function renderTopModules(d, mods){
   const flow=dirT?((tot.long-tot.short)/dirT*100):0;
   const fair=btc.ema21||null;
   const inputs=[
-    {label:'PRICE VS REF',sub:'BTC − EMA 21',val:priceRef==null?'—':(priceRef>=0?'+':'')+priceRef.toFixed(2)+' %',col:priceRef==null?'#7d93ad':priceRef>=0?'#22c55e':'#f87171'},
-    {label:'MOMENTUM',sub:'BTC momentum %',val:(mom>=0?'+':'')+mom.toFixed(2)+' %',col:mom>=0?'#22c55e':'#f87171'},
-    {label:'ORDER-FLOW IMB.',sub:'LONG vs SHORT dengesi',val:(flow>=0?'+':'')+flow.toFixed(0)+' %',col:flow>=0?'#22c55e':'#f87171'},
-    {label:'FAIR P',sub:'BTC EMA 21',val:fair==null?'—':'$'+Number(fair).toLocaleString('en-US',{maximumFractionDigits:2}),col:'#eab308'},
-    {label:'BOOK ASK',sub:'BTC hacim oranı',val:'×'+(+(btc.volume_ratio||0)).toFixed(2),col:'#a78bfa'},
-    {label:'EDGE',sub:'Yön oyu · LONG / SHORT',val:tot.long+' / '+tot.short,col:'#4dd8ff'},
+    {label:'PRICE VS REF',sub:'BTC − EMA 21',val:priceRef==null?'—':(priceRef>=0?'+':'')+priceRef.toFixed(2)+' %',col:priceRef==null?'#7c8793':priceRef>=0?'#079b70':'#df4560'},
+    {label:'MOMENTUM',sub:'BTC momentum %',val:(mom>=0?'+':'')+mom.toFixed(2)+' %',col:mom>=0?'#079b70':'#df4560'},
+    {label:'ORDER-FLOW IMB.',sub:'LONG vs SHORT dengesi',val:(flow>=0?'+':'')+flow.toFixed(0)+' %',col:flow>=0?'#079b70':'#df4560'},
+    {label:'FAIR P',sub:'BTC EMA 21',val:fair==null?'—':'$'+Number(fair).toLocaleString('en-US',{maximumFractionDigits:2}),col:'#bd8b21'},
+    {label:'BOOK ASK',sub:'BTC hacim oranı',val:'×'+(+(btc.volume_ratio||0)).toFixed(2),col:'#6d5bd0'},
+    {label:'EDGE',sub:'Yön oyu · LONG / SHORT',val:tot.long+' / '+tot.short,col:'#2563eb'},
   ];
   const ni=$('nsInputs'); if(ni) ni.innerHTML=inputs.map(r=>`<div class="ns-input"><div class="mh"><span>${r.label}</span><span>${esc(r.sub)}</span></div><div class="mv" style="color:${r.col}">${esc(r.val)}</div></div>`).join('');
   const lab={long:'LONG',short:'SHORT',neutral:'NÖTR',passed:'GEÇTİ',failed:'KALDI',wait:'BEKLİYOR'};
+  /* beyin düğümleri: her modül kürenin içinde bir düğüm olur */
+  NS_MODS=mods.map(m=>{
+    const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0);
+    const on=t>0;
+    const dom=on?['long','short','neutral','passed','failed'].slice().sort((a,b)=>(+m[b]||0)-(+m[a]||0))[0]:'wait';
+    const col={long:'#079b70',short:'#df4560',neutral:'#7c8793',passed:'#2563eb',failed:'#bd8b21',wait:'#bd8b21'}[dom];
+    return {id:m.id, on, dom, col, votes:+(m[dom]||0)};
+  });
   grid.innerHTML=mods.map(m=>{
     const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0);
     const on=t>0;
     const dom=on?['long','short','neutral','passed','failed'].slice().sort((a,b)=>(+m[b]||0)-(+m[a]||0))[0]:'wait';
-    const col={long:'#22c55e',short:'#f87171',neutral:'#94a3b8',passed:'#60a5fa',failed:'#eab308',wait:'#eab308'}[dom];
+    const col={long:'#079b70',short:'#df4560',neutral:'#7c8793',passed:'#2563eb',failed:'#bd8b21',wait:'#bd8b21'}[dom];
     const vote=on?((+m[dom]||0)+' oy'):'0 oy';
     return `<div class="ns-orow"><span class="dot ${on?'live':'wait'}"></span><span style="min-width:0"><b>${esc(m.id)}</b><br><span class="nm">${esc(LONGN[m.id]||m.id)}</span></span><span class="st" style="color:${col}">${on?'● AKTİF':'● BEKLİYOR'} · ${lab[dom]}<br><span class="vt">${vote}</span></span></div>`;
   }).join('');
 }
-/* ---- ÜST KÜRE: koyu zeminde neon sinir ağı ---- */
-let nsAngle=0;
+/* ---- ÜST KÜRE: BEYİN — 27 modül kürenin içindeki düğümlerdir, sağa sola komut verir ---- */
+let nsAngle=0, NS_MODS=[], NS_LEAD_COL='#7c8793';
+const NS_POS=[];
+(function(){ const N=27; for(let i=0;i<N;i++){ const y=1-(i/(N-1))*2; const r=Math.sqrt(Math.max(0,1-y*y)); const th=i*2.399963; NS_POS.push([Math.cos(th)*r,y,Math.sin(th)*r]); } })();
 function drawNSphere(){
   const cv=$('nsphere'); if(!cv) return;
   const box=cv.parentElement, w=box.clientWidth||320, h=box.clientHeight||320;
@@ -725,25 +635,52 @@ function drawNSphere(){
   if(cv.width!==Math.round(w*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
   const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
   const R=Math.min(w,h)/2-16, cx=w/2, cy=h/2;
+  const t=performance.now()/1000;
   nsAngle+=CALM?0:0.004;
   const ca=Math.cos(nsAngle), sa=Math.sin(nsAngle);
-  const proj=SPHERE_PTS.map(p=>{
-    const x=p[0]*ca+p[2]*sa, z=-p[0]*sa+p[2]*ca, y=p[1];
-    return {x:cx+x*R, y:cy+y*R, z, s:(z+1)/2};
-  });
-  ctx.strokeStyle='rgba(77,216,255,0.20)'; ctx.lineWidth=1;
-  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.32,0,0,Math.PI*2); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(cx,cy,R*0.55,R,Math.PI/2.4,0,Math.PI*2); ctx.stroke();
-  for(let i=0;i<proj.length;i++) for(let j=i+1;j<Math.min(proj.length,i+4);j++){
-    const a=proj[i], b=proj[j];
-    if(Math.abs(a.z-b.z)<0.35 && Math.hypot(a.x-b.x,a.y-b.y)<R*0.45){
-      ctx.strokeStyle=`rgba(77,216,255,${0.06+0.16*a.s})`; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  const rot=p=>{ const x=p[0]*ca+p[2]*sa, z=-p[0]*sa+p[2]*ca; return {x:cx+x*R, y:cy+p[1]*R, z, s:(z+1)/2, rx:x, ry:p[1], rz:z}; };
+  /* arka plan sinir tozu */
+  const dust=SPHERE_PTS.map(rot);
+  ctx.fillStyle='#8fb4d9';
+  dust.forEach(p=>{ ctx.globalAlpha=0.10+0.22*p.s; ctx.beginPath(); ctx.arc(p.x,p.y,0.8+0.9*p.s,0,Math.PI*2); ctx.fill(); });
+  ctx.globalAlpha=1;
+  /* modül düğümleri: küre üstünde Fibonacci dağılımı */
+  const nodes=NS_MODS.map((m,i)=>{ const p=rot(NS_POS[i%NS_POS.length]); return {...m, ...p}; });
+  /* düğüm-düğüm sinapslar */
+  for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++){
+    const a=nodes[i], b=nodes[j];
+    const d3=Math.hypot(a.rx-b.rx,a.ry-b.ry,a.rz-b.rz);
+    if(d3<0.85){
+      ctx.strokeStyle=`rgba(52,120,200,${0.10+0.25*Math.min(a.s,b.s)})`; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
     }
   }
-  proj.forEach(p=>{
-    ctx.fillStyle=p.z>0?'#4dd8ff':'#22c55e'; ctx.globalAlpha=0.35+0.65*p.s;
-    ctx.beginPath(); ctx.arc(p.x,p.y,0.9+1.6*p.s,0,Math.PI*2); ctx.fill();
+  /* aktif modülden merkeze komut hattı */
+  nodes.forEach(n=>{
+    if(!n.on) return;
+    ctx.strokeStyle=n.col; ctx.globalAlpha=0.25+0.35*n.s; ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.moveTo(n.x,n.y); ctx.lineTo(cx,cy); ctx.stroke();
+  });
+  ctx.globalAlpha=1;
+  /* beyin çekirdeği */
+  const coreR=16+3*Math.sin(t*2);
+  const grad=ctx.createRadialGradient(cx,cy,2,cx,cy,coreR+14);
+  grad.addColorStop(0,NS_LEAD_COL); grad.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(cx,cy,coreR+14,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=NS_LEAD_COL; ctx.beginPath(); ctx.arc(cx,cy,coreR*0.55,0,Math.PI*2); ctx.fill();
+  /* düğümler: büyüklük = oy sayısı, nabız = aktif */
+  nodes.forEach((n,i)=>{
+    const pulse=n.on?1+0.25*Math.sin(t*3+i):1;
+    const r=(2.2+Math.min(3.2,Math.sqrt(n.votes||0)/6))*pulse*(0.6+0.4*n.s);
+    ctx.globalAlpha=0.25; ctx.fillStyle=n.col;
+    ctx.beginPath(); ctx.arc(n.x,n.y,r+5,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha=0.5+0.5*n.s; ctx.fillStyle=n.col;
+    ctx.beginPath(); ctx.arc(n.x,n.y,r,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha=1;
+    if(n.z>0.55){
+      ctx.font='700 9px ui-monospace,Menlo,monospace'; ctx.fillStyle=n.col; ctx.textAlign='center';
+      ctx.fillText(n.id, n.x, n.y-r-6);
+    }
   });
   ctx.globalAlpha=1;
   if(!CALM) requestAnimationFrame(drawNSphere);
@@ -757,33 +694,13 @@ function renderShell(d){
   if(tot.short>tot.long){ lead='SHORT'; leadPct=dirT?Math.round(tot.short/dirT*100):0; }
   else if(tot.long>tot.short){ lead='LONG'; leadPct=dirT?Math.round(tot.long/dirT*100):0; }
   else if(dirT){ leadPct=Math.round(tot.neutral/dirT*100); }
-  sphereLead=lead; sphereLeadPct=leadPct;
-  $('sphereLead').textContent=lead;
-  $('sphereLead').style.color=lead==='LONG'?'var(--green)':lead==='SHORT'?'var(--red)':'var(--muted)';
-  $('sphereLeadSub').textContent=dirT?('%'+leadPct+' eğilim · '+dirT+' yön oyu'):'henüz yön oyu yok';
   const nsL=$('nsphereLead'), nsS=$('nsphereLeadSub');
-  if(nsL){ nsL.textContent=lead; nsL.style.color=lead==='LONG'?'#22c55e':lead==='SHORT'?'#f87171':'#94a3b8'; }
+  NS_LEAD_COL=lead==='LONG'?'#079b70':lead==='SHORT'?'#df4560':'#7c8793';
+  if(nsL){ nsL.textContent=lead; nsL.style.color=NS_LEAD_COL; }
   if(nsS) nsS.textContent=dirT?('%'+leadPct+' eğilim · '+dirT+' yön oyu'):'henüz yön oyu yok';
   const active=mods.filter(m=>{ const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0); return t>0; }).length;
-  $('meshcount').textContent=mods.length+' modül · '+active+' oy veriyor · '+((d.signals?Object.keys(d.signals).length:0))+' coin tarandı';
   $('meshstatus').textContent='● '+active+' AKTİF / '+mods.length+' MODÜL';
-  $('modTitle').textContent='MODÜL DETAYI · NEURAL MESH OYLARI';
   renderTopModules(d, mods);
-  $('modGrid').innerHTML=mods.map(m=>{
-    const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0);
-    const on=t>0;
-    const dom=on?['long','short','neutral','passed','failed'].slice().sort((a,b)=>(+m[b]||0)-(+m[a]||0))[0]:'wait';
-    const lab={long:'LONG',short:'SHORT',neutral:'NÖTR',passed:'GEÇTİ',failed:'KALDI',wait:'BEKLİYOR'}[dom];
-    const col={long:'var(--green)',short:'var(--red)',neutral:'var(--muted)',passed:'var(--blue)',failed:'var(--gold)',wait:'var(--muted)'}[dom];
-    return `<div class="modchip ${on?'on':'off'}"><b>${esc(LONGN[m.id]||m.id)}</b><small style="color:${col}">● ${lab}${on?' · '+t+' oy':''}</small></div>`;
-  }).join('');
-  const pos=d.open_positions||[];
-  $('fillOrbit').innerHTML=pos.length?pos.map(p=>{
-    const cls=p.direction==='LONG'?'long':'short';
-    const tag=p.direction==='LONG'?'ENTRY':'SELL';
-    return `<div class="orbitrow"><span><span class="tag ${cls}">${tag} · ${esc(p.direction)}</span><br><b>${esc(p.symbol)} 5M · BOTH SIDES</b><br><small class="muted">Giriş ${priceFmt(p.entry)} · Son ${priceFmt(p.current_price)}</small></span><span style="text-align:right"><b class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)}</b><br><small class="muted">Marjin ${money(p.margin)} · ${p.leverage}x</small></span></div>`;
-  }).join(''):'<div class="empty">Açık pozisyon yok — sinyal bekleniyor.</div>';
-  $('orbitNote').textContent=pos.length?pos.length+' açık pozisyon · toplam gerçekleşmemiş PnL $'+pos.reduce((a,p)=>a+(+p.unrealized_pnl||0),0).toFixed(2):'—';
 }
 function renderEdgeDecision(d){
   const sigs=Object.values(d.signals||{});
@@ -869,7 +786,6 @@ function render(d){
   $('feedLine').textContent=allFeed.length?('● LIVE FEED  •  '+allFeed.join('  •  ')+'  •  Toplam PnL '+money(pnl)+'  •  Kazanma %'+Number(d.win_rate||0).toFixed(1)):'● LIVE FEED  •  Bot bekleniyor…';
   d.module_status=deriveModuleStatus(d.signals||{},d);
   window.lastMeshData=d;
-  renderModelInputs(d);
   renderShell(d);
   renderEdgeDecision(d);
   renderRisk(d,equity);
@@ -912,9 +828,8 @@ async function load(){
 }
 load();
 setInterval(load,10000);
-drawSphere();
 drawNSphere();
-/* resize ayrıca dinlenmez: drawSphere her karede canvas boyutunu kontrol edip uyarlar, böylece animasyon döngüsü tek kalır. */
+/* resize ayrıca dinlenmez: drawNSphere her karede canvas boyutunu kontrol edip uyarlar, böylece animasyon döngüsü tek kalır. */
 </script>
 </body>
 </html>
