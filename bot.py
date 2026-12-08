@@ -62,7 +62,7 @@ MAX_LEVERAGE = 5
 LEVERAGE = 5
 SL_PCT = 0.01                 # %1,0
 TP_PCT = 0.02                  # %2,0
-DAILY_MAX_LOSS_PCT = 0.03      # %3
+DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Sanal 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 5
 MAX_HOLD_MINUTES = 120
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
@@ -622,14 +622,10 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     manage_open_positions(state, price_by_inst)
 
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
-    #    Gunluk zarar limiti: equity, gun basindan %3'ten fazla dustuyse dur.
-    equity = state.get("equity", START_BALANCE)
-    daily_start = state.get("daily_start_equity", START_BALANCE)
-    if equity <= daily_start * (1 - DAILY_MAX_LOSS_PCT):
-        state["daily_loss_limit_hit"] = True
-    if state.get("daily_loss_limit_hit"):
-        log("  Gunluk max zarar (%3) doldu; bugun yeni islem acilmiyor.")
-    elif len(state["open_positions"]) < MAX_OPEN_POSITIONS:
+    #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
+    #    olsa durmadan calisir, yeni islem acmaya devam eder.
+    state["daily_loss_limit_hit"] = False
+    if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
         opened = 0
         for sym in scanned:
             if len(state["open_positions"]) >= MAX_OPEN_POSITIONS or opened >= 2:
@@ -649,6 +645,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
 
     recalc_stats(state)
     # gunluk PnL: equity bazli (gerceklesen + gerceklesmemis), gun basina gore
+    # (sadece bilgi icin tutulur, limit yok — yeni islem acmayi durdurmaz)
+    daily_start = state.get("daily_start_equity", START_BALANCE)
     state["daily_pnl"] = round(state.get("equity", START_BALANCE) - daily_start, 2)
     # feed satiri
     feed_items = []
