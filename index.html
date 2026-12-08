@@ -283,9 +283,12 @@ const MODULE_IDS=['ema_trend','trend_15m','trend_1h','rsi','macd','volume','cand
 const SYS_IDS=['universe_scan','liquidity_filter','batch_scan','margin_check','daily_limit','max_hold','fee_calc','stats_engine'];
 const ALL_MODULE_IDS=MODULE_IDS.concat(SYS_IDS);
 /* ---- Modül oyları: signals'dan türet, sahte oy yok ----
-   15dk/1sa trend, orderbook, funding, open interest, close_position
-   state.json'da YOK -> oy 0, BEKLİYOR. Sistem modülleri evren/risk
-   verisinden türetilir (taranan/likit sayıları, limit durumu). */
+   6 ek modül (trend_15m, trend_1h, orderbook, funding, open_interest,
+   close_position) artık bot.py'den gerçek veriyle beslenir:
+   signals'daki trend_15m/trend_1h yönleri, ob_imbalance, funding_rate,
+   oi_change_pct alanları + state.close_manager (kontrol edilen pozisyon
+   sayısı). Alanı olmayan (henüz taranmamış) sembol oy vermez -> BEKLİYOR.
+   Sistem modülleri evren/risk verisinden türetilir. */
 function deriveModuleStatus(signals,d){
   d=d||{};
   const entries=Object.entries(signals||{});
@@ -314,6 +317,16 @@ function deriveModuleStatus(signals,d){
     if(s.signal==='LONG'||s.signal==='SHORT') acc.breakout.passed++; else acc.breakout.failed++;
     if(Math.abs(s.momentum_pct||0)>=0.05) acc.volatility.passed++; else acc.volatility.failed++;
     vote(acc.btc_direction, btcDir==='LONG'?'long':btcDir==='SHORT'?'short':'neutral');
+    /* --- 6 ek modül: bot.py'den gelen gerçek veri --- */
+    if(s.trend_15m==='YUKARI') vote(acc.trend_15m,'long');
+    else if(s.trend_15m==='ASAGI') vote(acc.trend_15m,'short');
+    else if(s.trend_15m==='YATAY') vote(acc.trend_15m,'neutral');
+    if(s.trend_1h==='YUKARI') vote(acc.trend_1h,'long');
+    else if(s.trend_1h==='ASAGI') vote(acc.trend_1h,'short');
+    else if(s.trend_1h==='YATAY') vote(acc.trend_1h,'neutral');
+    if(typeof s.ob_imbalance==='number') vote(acc.orderbook, s.ob_imbalance>0.10?'long':s.ob_imbalance<-0.10?'short':'neutral');
+    if(typeof s.funding_rate==='number') vote(acc.funding, s.funding_rate<-0.0002?'long':s.funding_rate>0.0002?'short':'neutral');
+    if(typeof s.oi_change_pct==='number'){ const _m=s.momentum_pct||0; vote(acc.open_interest, s.oi_change_pct>0.5&&_m>0?'long':s.oi_change_pct>0.5&&_m<0?'short':'neutral'); }
   });
   const u=d.universe||{}, r=d.risk||{};
   const scanned=u.scanned_coins||0, tradable=u.tradable||0, watch=u.watchlist||0;
@@ -329,6 +342,11 @@ function deriveModuleStatus(signals,d){
   if(!pos.length){ acc.max_hold.passed=1; }
   acc.fee_calc.passed=Math.max(n,1);
   acc.stats_engine.passed=Math.max(n,1);
+  /* close_position: kapanış yöneticisi her tur çalışır; kontrol edilen
+     pozisyon sayısı gerçek veridir. En az 1 sayılır (yönetici boş küme
+     için bile "kapatılacak pozisyon yok" kararını vermiştir). */
+  const cm=d.close_manager||{};
+  if(cm.updated_at){ acc.close_position.passed=Math.max(+cm.checked||0,1); acc.close_position.failed=0; }
   const lastEntry=entries[entries.length-1];
   if(lastEntry){
     const s=lastEntry[1];
@@ -341,6 +359,12 @@ function deriveModuleStatus(signals,d){
     lastVote.breakout=(s.signal==='LONG'||s.signal==='SHORT')?'PASS':'FAIL';
     lastVote.volatility=Math.abs(s.momentum_pct||0)>=0.05?'PASS':'FAIL';
     lastVote.btc_direction=btcDir;
+    lastVote.trend_15m=s.trend_15m==='YUKARI'?'LONG':s.trend_15m==='ASAGI'?'SHORT':'NEUTRAL';
+    lastVote.trend_1h=s.trend_1h==='YUKARI'?'LONG':s.trend_1h==='ASAGI'?'SHORT':'NEUTRAL';
+    lastVote.orderbook=typeof s.ob_imbalance==='number'?(s.ob_imbalance>0.10?'LONG':s.ob_imbalance<-0.10?'SHORT':'NEUTRAL'):'';
+    lastVote.funding=typeof s.funding_rate==='number'?(s.funding_rate<-0.0002?'LONG':s.funding_rate>0.0002?'SHORT':'NEUTRAL'):'';
+    lastVote.open_interest=typeof s.oi_change_pct==='number'?((s.oi_change_pct>0.5&&(s.momentum_pct||0)>0)?'LONG':(s.oi_change_pct>0.5&&(s.momentum_pct||0)<0)?'SHORT':'NEUTRAL'):'';
+    lastVote.close_position=cm.updated_at?'PASS':'';
     lastVote.universe_scan=scanned>0?'PASS':'FAIL';
     lastVote.liquidity_filter=tradable>0?'PASS':'FAIL';
     lastVote.batch_scan=(u.scanned_this_cycle||[]).length>0?'PASS':'FAIL';
