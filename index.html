@@ -387,14 +387,14 @@ function chartLevels(d,key){
 }
 function renderRisk(d,equity){
  const r=d.risk||{};
- const dayLimit=+(r.daily_max_loss_pct||CFG.dayLimit);
- const ds=+d.daily_start_equity||equity,ch=ds>0?(equity-ds)/ds*100:0,used=ch<0?Math.min(100,-ch/dayLimit*100):0;
+ const dayLimit=+(r.daily_max_loss_pct||0);
+ const ds=+d.daily_start_equity||equity,ch=ds>0?(equity-ds)/ds*100:0,used=(dayLimit>0&&ch<0)?Math.min(100,-ch/dayLimit*100):0;
  const c=used>=100?'var(--red)':used>=60?'var(--gold)':'var(--green)';
  const usedMargin=(d.open_positions||[]).reduce((a,p)=>a+(+p.margin||0),0);
  const marginPct=equity?usedMargin/equity*100:0;
  const mc=marginPct>=90?'var(--red)':marginPct>=60?'var(--gold)':'var(--green)';
- $('riskSub').textContent=d.daily_loss_limit_hit?'LİMİT DOLDU':'Limit −'+dayLimit.toFixed(1)+'%';
- $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div><div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı${d.daily_loss_limit_hit?' · yeni işlem açılmıyor':''}</div><div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||5}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>%${r.risk_per_trade_pct||1}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||5}x · %${r.stop_loss_pct||1} · %${r.take_profit_pct||2}</b></div><div class="coin"><span class="muted">Max tutma</span><b>${r.max_hold_minutes||120} dk</b></div>`;
+ $('riskSub').textContent=dayLimit>0?('Limit −'+dayLimit.toFixed(1)+'%'):'LİMİT YOK · HEP ÇALIŞIYOR';
+ $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||5}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>%${r.risk_per_trade_pct||1}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||5}x · %${r.stop_loss_pct||1} · %${r.take_profit_pct||2}</b></div><div class="coin"><span class="muted">Max tutma</span><b>${r.max_hold_minutes||120} dk</b></div>`;
 }
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
@@ -812,7 +812,7 @@ function render(d){
   drawLineCanvas('edgeCanvas',top20,'#2563eb',false);
   $('riskNote').textContent='Equity geçmişi · '+(d.recent_trades||[]).length+' kapanan işlem · başlangıç $'+Number((d.risk&&d.risk.start_balance)||10000).toLocaleString('en-US');
   $('edgeNote').textContent=top20.length?('EMA ayrışması % · '+top20.length+' coin · aralık %'+Math.min(...top20).toFixed(2)+' / %'+Math.max(...top20).toFixed(2)):'—';
-  $('riskSub2').textContent=d.daily_loss_limit_hit?'LİMİT DOLDU':'Günlük limit −'+Number((d.risk&&d.risk.daily_max_loss_pct)||3).toFixed(1)+'%';
+  $('riskSub2').textContent=Number((d.risk&&d.risk.daily_max_loss_pct)||0)>0?('Günlük limit −'+Number((d.risk&&d.risk.daily_max_loss_pct)||3).toFixed(1)+'%'):'Günlük limit yok · hep çalışıyor';
   drawChart(d).catch(e=>console.error(e));
 }
 document.addEventListener('click',e=>{
