@@ -106,31 +106,41 @@ tr[data-sym]{cursor:pointer}
 .controls button.active{border-color:var(--blue);color:var(--blue);background:#e8effc}
 .warn{background:#fff8e6;border:1px solid #f0d9a0;color:#7a5a12;border-radius:12px;padding:9px 12px;font-size:11px;margin-bottom:10px;line-height:1.5}
 .footer{text-align:center;color:var(--muted);font-size:10px;padding:12px}
-/* ---- ÜST AKTİF MODÜL ŞERİDİ ---- */
-.modstrip{border:2px solid #079b70;background:#f1fbf7}
-.modstriphead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid #d8efe6}
-.modstriphead .heading{font-size:13px;color:var(--green)}
+/* ---- ÜST NEURAL SHELL (koyu, referans panel tarzı) ---- */
+.nshell{background:linear-gradient(180deg,#070d18,#04070e);border:1px solid #16233a;color:#dbe7f5}
+.nshellhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid #16233a}
+.nshellhead .heading{font-size:13px;color:#4dd8ff;letter-spacing:1.5px}
+.nshellhead .livebadge{background:#079b70}
+.nshellmeta{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#7d93ad}
+.nshellmeta b{color:#eaf2fb}
+.nshellbody{display:grid;grid-template-columns:250px minmax(0,1fr) 300px;gap:12px;padding:12px 14px;align-items:stretch}
+.ns-col-title{font-size:9px;letter-spacing:1.5px;color:#7d93ad;margin-bottom:8px}
+.ns-input{border:1px solid #16233a;border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(13,25,45,.55)}
+.ns-input .mh{display:flex;justify-content:space-between;font-size:9px;color:#7d93ad;letter-spacing:.8px}
+.ns-input .mv{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;margin-top:3px}
+.ns-input .msub{font-size:9px;color:#5b718c;margin-top:2px}
+.ns-mid{position:relative;min-height:300px}
+#nsphere{width:100%;height:100%;min-height:300px;display:block}
+.ns-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
+.ns-center b{font-size:26px;letter-spacing:1px}
+.ns-center small{display:block;color:#7d93ad;font-size:10px;margin-top:4px}
+.ns-orbit{max-height:300px;overflow-y:auto;padding-right:4px}
+.ns-orbit::-webkit-scrollbar{width:5px}
+.ns-orbit::-webkit-scrollbar-thumb{background:#1c2f4d;border-radius:3px}
+.ns-orow{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #16233a;border-radius:8px;margin-bottom:5px;background:rgba(13,25,45,.55);font-size:10px}
+.ns-orow .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.ns-orow .dot.live{background:#22c55e;box-shadow:0 0 6px #22c55e;animation:pulse 1.6s infinite}
+.ns-orow .dot.wait{background:#bd8b21}
+.ns-orow b{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ns-orow .nm{color:#7d93ad;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ns-orow .st{margin-left:auto;text-align:right;flex:0 0 auto;font-weight:800;font-size:9px}
+.ns-orow .vt{color:#7d93ad;font-weight:400;font-size:9px}
+.nshellfoot{padding:0 14px 11px;font-size:10px;color:#5b718c}
+@media(max-width:1100px){.nshellbody{grid-template-columns:1fr 1fr}.ns-mid{grid-column:1/-1;order:-1}}
+@media(max-width:850px){.nshellbody{grid-template-columns:1fr}.nshellmeta{margin-left:0}}
 .pulse{width:11px;height:11px;border-radius:50%;background:#079b70;flex:0 0 auto;box-shadow:0 0 0 0 rgba(7,155,112,.5);animation:pulse 1.6s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(7,155,112,.55)}70%{box-shadow:0 0 0 9px rgba(7,155,112,0)}100%{box-shadow:0 0 0 0 rgba(7,155,112,0)}}
 .livebadge{background:#079b70;color:#fff;border-radius:20px;padding:4px 10px;font-size:10px;font-weight:800;letter-spacing:1px}
-.modstripmeta{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
-.modstripmeta b{color:var(--text)}
-.modtopgrid{display:grid;grid-template-columns:repeat(9,1fr);gap:7px;padding:11px 14px}
-.modcard{border:1.5px solid var(--line);border-radius:10px;padding:8px 9px;background:#fff;min-width:0}
-.modcard b{display:block;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.modcard .mname{font-size:9px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.modcard .mstat{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:9px;font-weight:800}
-.modcard .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-.modcard .dot.live{background:#079b70;animation:pulse 1.6s infinite}
-.modcard .dot.wait{background:#bd8b21}
-.modcard.on-long{border-color:#079b70;background:#f1fbf7}
-.modcard.on-short{border-color:#df4560;background:#fff4f5}
-.modcard.on-pass{border-color:#2563eb;background:#f2f7ff}
-.modcard.on-other{border-color:#079b70;background:#f1fbf7}
-.modcard.wait{border-color:#e6d9a8;background:#fffdf0}
-.modcard .mvote{font-size:9px;color:var(--muted);margin-top:3px}
-@media(max-width:1100px){.modtopgrid{grid-template-columns:repeat(4,1fr)}}
-@media(max-width:850px){.modtopgrid{grid-template-columns:repeat(3,1fr)}.modstripmeta{margin-left:0}}
 .modgrid{display:flex;flex-wrap:wrap;gap:6px}
 .modchip{border:1px solid var(--line2);border-radius:8px;padding:6px 8px;font-size:10px;background:#f8fafc}
 .modchip b{display:block;font-size:10px}
@@ -158,20 +168,33 @@ tr[data-sym]{cursor:pointer}
 <main>
 <div class="warn">⚠️ Bu panel <b>paper trading</b> içindir. Gösterilen bakiye ve PnL sanaldır, gerçek kazanç vaadi değildir. Gerçek parayla işlem yapmadan önce sanalda uzun süre test edin.</div>
 
-<section class="card modstrip" id="topModStrip">
- <div class="modstriphead">
+<section class="card nshell" id="topModStrip">
+ <div class="nshellhead">
   <span class="pulse" aria-label="canlı"></span>
-  <div class="heading" id="topModTitle">◆ 27 AKTİF MODÜL</div>
+  <div class="heading" id="topModTitle">◆ NEURAL SHELL · 27 AKTİF MODÜL</div>
   <span class="livebadge">● CANLI ÇALIŞIYOR</span>
-  <div class="modstripmeta">
+  <div class="nshellmeta">
    <span>Son tarama: <b id="topModTime">—</b></span>
    <span><b id="topModAgo">—</b></span>
    <span><b id="topModScanned">—</b> coin tarandı</span>
-   <span>AKTİF <b class="green" id="topModActive">—</b> · BEKLİYOR <b id="topModWait">—</b></span>
+   <span>AKTİF <b id="topModActive">—</b> · BEKLİYOR <b id="topModWait">—</b></span>
   </div>
  </div>
- <div class="modtopgrid" id="topModGrid"><div class="empty">Modüller yükleniyor…</div></div>
- <div class="sidepad" style="padding-top:0"><div class="muted">Yeşil kenarlık = LONG yönünde oy veriyor · Kırmızı kenarlık = SHORT yönünde oy veriyor · Mavi kenarlık = sistem kontrolü geçti · Sarı = verisi olmadığı için BEKLİYOR. Oylar EVİN signals verisinden türetilir, uydurma oy yok. state.json her 10 saniyede yeniden çekilir, modül durumları tazelenir.</div></div>
+ <div class="nshellbody">
+  <div>
+   <div class="ns-col-title">MODEL INPUTS · CANLI VERİ</div>
+   <div id="nsInputs"><div class="muted" style="color:#7d93ad;font-size:11px">Model girdileri yükleniyor…</div></div>
+  </div>
+  <div class="ns-mid">
+   <canvas id="nsphere"></canvas>
+   <div class="ns-center"><b id="nsphereLead">—</b><small id="nsphereLeadSub">piyasa eğilimi</small></div>
+  </div>
+  <div>
+   <div class="ns-col-title">MODULE ORBIT · 27 MODÜL</div>
+   <div class="ns-orbit" id="topModGrid"><div style="color:#7d93ad;font-size:11px">Modüller yükleniyor…</div></div>
+  </div>
+ </div>
+ <div class="nshellfoot">Yeşil nokta = AKTİF · Sarı nokta = verisi olmadığı için BEKLİYOR. Oylar EVİN signals verisinden türetilir, uydurma oy yok. Küre dönen sinir ağıdır; merkezdeki yön, 27 modülün oy toplamını gösterir.</div>
 </section>
 
 <div class="grid3">
@@ -650,12 +673,12 @@ function renderModelInputs(d){
   $('modelInputs').innerHTML=rows.map(r=>`<div class="mirow"><div class="mh"><span>${r.label}</span><span>${esc(r.sub)}</span></div><div class="mv" style="color:${r.col}">${esc(r.val)}</div><canvas id="${r.id}"></canvas></div>`).join('');
   rows.forEach(r=>drawSpark(r.id,r.series,r.col));
 }
-/* ---- ÜST AKTİF MODÜL ŞERİDİ: renderShell'deki oy hesabını aynen kullanır ---- */
+/* ---- ÜST NEURAL SHELL: solda canlı model girdileri, sağda modül yörüngesi ---- */
 function renderTopModules(d, mods){
   const grid=$('topModGrid'); if(!grid) return;
   const active=mods.filter(m=>{ const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0); return t>0; }).length;
   const waiting=mods.length-active;
-  $('topModTitle').textContent='◆ '+mods.length+' AKTİF MODÜL';
+  $('topModTitle').textContent='◆ NEURAL SHELL · '+mods.length+' AKTİF MODÜL';
   $('topModActive').textContent=active+' / '+mods.length;
   $('topModWait').textContent=waiting;
   const scanned=(d.universe&&d.universe.scanned_coins)||Object.keys(d.signals||{}).length;
@@ -666,16 +689,64 @@ function renderTopModules(d, mods){
     const ageMin=Math.max(0,Math.floor((Date.now()-dt.getTime())/60000));
     $('topModAgo').textContent=ageMin<1?'son tarama: az önce':ageMin===1?'son tarama: 1 dk önce':'son tarama: '+ageMin+' dk önce';
   }
+  const tot={long:0,short:0,neutral:0};
+  mods.forEach(m=>{ tot.long+=+(m.long||0); tot.short+=+(m.short||0); tot.neutral+=+(m.neutral||0); });
+  const dirT=tot.long+tot.short+tot.neutral;
+  const btc=(d.signals&&d.signals.BTC)||{};
+  const priceRef=btc.price!=null&&btc.ema21?((btc.price-btc.ema21)/btc.ema21*100):null;
+  const mom=+(btc.momentum_pct||0);
+  const flow=dirT?((tot.long-tot.short)/dirT*100):0;
+  const fair=btc.ema21||null;
+  const inputs=[
+    {label:'PRICE VS REF',sub:'BTC − EMA 21',val:priceRef==null?'—':(priceRef>=0?'+':'')+priceRef.toFixed(2)+' %',col:priceRef==null?'#7d93ad':priceRef>=0?'#22c55e':'#f87171'},
+    {label:'MOMENTUM',sub:'BTC momentum %',val:(mom>=0?'+':'')+mom.toFixed(2)+' %',col:mom>=0?'#22c55e':'#f87171'},
+    {label:'ORDER-FLOW IMB.',sub:'LONG vs SHORT dengesi',val:(flow>=0?'+':'')+flow.toFixed(0)+' %',col:flow>=0?'#22c55e':'#f87171'},
+    {label:'FAIR P',sub:'BTC EMA 21',val:fair==null?'—':'$'+Number(fair).toLocaleString('en-US',{maximumFractionDigits:2}),col:'#eab308'},
+    {label:'BOOK ASK',sub:'BTC hacim oranı',val:'×'+(+(btc.volume_ratio||0)).toFixed(2),col:'#a78bfa'},
+    {label:'EDGE',sub:'Yön oyu · LONG / SHORT',val:tot.long+' / '+tot.short,col:'#4dd8ff'},
+  ];
+  const ni=$('nsInputs'); if(ni) ni.innerHTML=inputs.map(r=>`<div class="ns-input"><div class="mh"><span>${r.label}</span><span>${esc(r.sub)}</span></div><div class="mv" style="color:${r.col}">${esc(r.val)}</div></div>`).join('');
   const lab={long:'LONG',short:'SHORT',neutral:'NÖTR',passed:'GEÇTİ',failed:'KALDI',wait:'BEKLİYOR'};
   grid.innerHTML=mods.map(m=>{
     const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0);
     const on=t>0;
     const dom=on?['long','short','neutral','passed','failed'].slice().sort((a,b)=>(+m[b]||0)-(+m[a]||0))[0]:'wait';
-    const cls=on?(dom==='long'?'on-long':dom==='short'?'on-short':dom==='passed'?'on-pass':'on-other'):'wait';
-    const col={long:'var(--green)',short:'var(--red)',neutral:'var(--muted)',passed:'var(--blue)',failed:'var(--gold)',wait:'var(--gold)'}[dom];
-    const vote=on?((+m[dom]||0)+' oy · '+(+m.evaluated||0)+' coin'):'0 oy · veri yok';
-    return `<div class="modcard ${cls}"><b>${esc(m.id)}</b><div class="mname">${esc(LONGN[m.id]||m.id)}</div><div class="mstat"><span class="dot ${on?'live':'wait'}"></span><span style="color:${col}">${on?'● AKTİF':'● BEKLİYOR'} · ${lab[dom]}</span></div><div class="mvote">${vote}</div></div>`;
+    const col={long:'#22c55e',short:'#f87171',neutral:'#94a3b8',passed:'#60a5fa',failed:'#eab308',wait:'#eab308'}[dom];
+    const vote=on?((+m[dom]||0)+' oy'):'0 oy';
+    return `<div class="ns-orow"><span class="dot ${on?'live':'wait'}"></span><span style="min-width:0"><b>${esc(m.id)}</b><br><span class="nm">${esc(LONGN[m.id]||m.id)}</span></span><span class="st" style="color:${col}">${on?'● AKTİF':'● BEKLİYOR'} · ${lab[dom]}<br><span class="vt">${vote}</span></span></div>`;
   }).join('');
+}
+/* ---- ÜST KÜRE: koyu zeminde neon sinir ağı ---- */
+let nsAngle=0;
+function drawNSphere(){
+  const cv=$('nsphere'); if(!cv) return;
+  const box=cv.parentElement, w=box.clientWidth||320, h=box.clientHeight||320;
+  const dpr=window.devicePixelRatio||1;
+  if(cv.width!==Math.round(w*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
+  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+  const R=Math.min(w,h)/2-16, cx=w/2, cy=h/2;
+  nsAngle+=CALM?0:0.004;
+  const ca=Math.cos(nsAngle), sa=Math.sin(nsAngle);
+  const proj=SPHERE_PTS.map(p=>{
+    const x=p[0]*ca+p[2]*sa, z=-p[0]*sa+p[2]*ca, y=p[1];
+    return {x:cx+x*R, y:cy+y*R, z, s:(z+1)/2};
+  });
+  ctx.strokeStyle='rgba(77,216,255,0.20)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.32,0,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(cx,cy,R*0.55,R,Math.PI/2.4,0,Math.PI*2); ctx.stroke();
+  for(let i=0;i<proj.length;i++) for(let j=i+1;j<Math.min(proj.length,i+4);j++){
+    const a=proj[i], b=proj[j];
+    if(Math.abs(a.z-b.z)<0.35 && Math.hypot(a.x-b.x,a.y-b.y)<R*0.45){
+      ctx.strokeStyle=`rgba(77,216,255,${0.06+0.16*a.s})`; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    }
+  }
+  proj.forEach(p=>{
+    ctx.fillStyle=p.z>0?'#4dd8ff':'#22c55e'; ctx.globalAlpha=0.35+0.65*p.s;
+    ctx.beginPath(); ctx.arc(p.x,p.y,0.9+1.6*p.s,0,Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha=1;
+  if(!CALM) requestAnimationFrame(drawNSphere);
 }
 function renderShell(d){
   const mods=d.module_status||[];
@@ -690,6 +761,9 @@ function renderShell(d){
   $('sphereLead').textContent=lead;
   $('sphereLead').style.color=lead==='LONG'?'var(--green)':lead==='SHORT'?'var(--red)':'var(--muted)';
   $('sphereLeadSub').textContent=dirT?('%'+leadPct+' eğilim · '+dirT+' yön oyu'):'henüz yön oyu yok';
+  const nsL=$('nsphereLead'), nsS=$('nsphereLeadSub');
+  if(nsL){ nsL.textContent=lead; nsL.style.color=lead==='LONG'?'#22c55e':lead==='SHORT'?'#f87171':'#94a3b8'; }
+  if(nsS) nsS.textContent=dirT?('%'+leadPct+' eğilim · '+dirT+' yön oyu'):'henüz yön oyu yok';
   const active=mods.filter(m=>{ const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0); return t>0; }).length;
   $('meshcount').textContent=mods.length+' modül · '+active+' oy veriyor · '+((d.signals?Object.keys(d.signals).length:0))+' coin tarandı';
   $('meshstatus').textContent='● '+active+' AKTİF / '+mods.length+' MODÜL';
@@ -839,6 +913,7 @@ async function load(){
 load();
 setInterval(load,10000);
 drawSphere();
+drawNSphere();
 /* resize ayrıca dinlenmez: drawSphere her karede canvas boyutunu kontrol edip uyarlar, böylece animasyon döngüsü tek kalır. */
 </script>
 </body>
