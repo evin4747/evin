@@ -1,0 +1,50 @@
+name: EVIN Bot
+
+# EVIN botu GitHub sunucularinda 7/24 calisir.
+# Telefon/PC acik olmasi gerekmez: her 10 dakikada bir bot calisir,
+# state.json guncellenir ve repoya geri yazilir. Panel (GitHub Pages)
+# bu state.json'u okudugu icin canli kalir.
+# PAPER / SANAL: API key yok, gercek emir yok, hicbir secret kullanilmaz.
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *' # her 10 dakikada bir, saat basindaki yogunluktan kacmak icin 7. dakikadan baslar
+  workflow_dispatch: # Actions sekmesinden elle "Run workflow" ile de calistirilabilir
+
+permissions:
+  contents: write
+
+# Ayni anda iki bot kosmasin: biri bitmeden digeri baslamasin,
+# state.json cakismasin.
+concurrency:
+  group: evin-bot
+  cancel-in-progress: false
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repo'yu cek
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Bagimliliklari kur
+        run: pip install requests
+
+      - name: Botu bir tur calistir (tam tarama)
+        # bot.py repo'daki state.json'u yukleyip korur (load_state),
+        # sifirdan baslamaz: bakiye, acik pozisyonlar ve gecmis korunur.
+        # 12 grup x 20 coin = tam evren taramasi.
+        run: python3 bot.py --once --scan-batches 12
+
+      - name: state.json degistiyse repoya yaz
+        run: |
+          git config user.name "EVIN Bot"
+          git config user.email "evin-bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || git commit -m "Bot: state.json guncelle"
+          git push
