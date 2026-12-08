@@ -557,14 +557,28 @@ function drawLineCanvas(cvId,vals,color,fill){
   ctx.fillStyle=color; ctx.beginPath(); ctx.arc(w-2,h-8-((last-mn)/rg)*(h-16),3.5,0,Math.PI*2); ctx.fill();
 }
 /* ---- LIVE MARKET CHART: OKX mumları, fallback state.json ---- */
+/* CANLI BTC: OKX ticker'dan her load() döngüsünde (10 sn) çekilir; OKX
+   cevap vermezse sessizce state.json'daki son fiyat kullanılır. */
+let liveBtcPrice=null;
+async function fetchLiveBtc(){
+  try{
+    const r=await fetch('https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT-SWAP',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    const j=await r.json();
+    if(j.code==='0'&&j.data&&j.data[0]&&j.data[0].last) liveBtcPrice=+j.data[0].last;
+  }catch(e){ /* sessiz fallback: state.json fiyatı kalır */ }
+}
+/* Mum önbelleği 60 sn geçerli: 60 sn içinde aynı sembol tekrar
+   istenirse önbellek kullanılır, sonrası OKX'ten taze çekilir. */
 const candleCache={};
+const CANDLE_TTL_MS=60000;
 async function fetchCandles(sym){
-  if(candleCache[sym]) return candleCache[sym];
+  const c=candleCache[sym];
+  if(c&&Date.now()-c.at<CANDLE_TTL_MS) return c.rows;
   const r=await fetch('https://www.okx.com/api/v5/market/candles?instId='+encodeURIComponent(sym+'-USDT-SWAP')+'&bar=5m&limit=60');
   const j=await r.json();
   if(j.code!=='0'||!Array.isArray(j.data)) throw new Error('OKX '+(j.msg||'hata'));
   const rows=j.data.map(row=>[+row[1],+row[2],+row[3],+row[4],+row[5]]).reverse();
-  candleCache[sym]=rows; return rows;
+  candleCache[sym]={rows:rows,at:Date.now()}; return rows;
 }
 function chosenSymbol(d){
   const market=d.market||[];
@@ -574,7 +588,10 @@ function chosenSymbol(d){
 }
 async function drawChart(d){
   const svg=$('chart'), key=chosenSymbol(d);
-  const sig=(d.signals||{})[key]||{};
+  const sigRaw=(d.signals||{})[key]||{};
+  /* Seçili sembol BTC ise grafik fiyatı canlı ticker'dan gelir;
+     başka sembolse state.json fiyatı kullanılır. */
+  const sig=key==='BTC'&&liveBtcPrice!=null?{...sigRaw,price:liveBtcPrice}:sigRaw;
   $('chartSymbol').textContent=key+' · 5M · OKX';
   $('chartPrice').textContent=sig.price!=null?priceFmt(sig.price):'—';
   $('ema9').textContent=sig.ema9!=null?priceFmt(sig.ema9):'—';
@@ -610,7 +627,9 @@ async function drawChart(d){
 function renderModelInputs(d){
   const sigs=Object.values(d.signals||{});
   const top=sigs.slice().sort((a,b)=>(b.vol_usdt_24h||0)-(a.vol_usdt_24h||0)).slice(0,20);
-  const btc=(d.signals||{}).BTC||{};
+  const btcRaw=(d.signals||{}).BTC||{};
+  /* BTC fiyatı canlı ticker'dan (varsa); EMA/momentum state.json'dan. */
+  const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
   const emaDiff=s=>((s.ema9-s.ema21)/(s.ema21||1)*100);
   const priceRef=btc.price!=null&&btc.ema21?((btc.price-btc.ema21)/btc.ema21*100):0;
   const mom=btc.momentum_pct||0;
@@ -717,7 +736,11 @@ function render(d){
   STATE=d;
   const pos=d.open_positions||[],wins=+(d.winning_trades||0),losses=+(d.losing_trades||0),total=+(d.total_trades||0);
   const open=pos.reduce((s,p)=>s+(+p.unrealized_pnl||0),0),equity=+(d.equity||0);
-  const btc=(d.signals||{}).BTC||{};
+  const btcRaw=(d.signals||{}).BTC||{};
+  /* BTC SPOT üst kartı her zaman canlı OKX ticker'dan (varsa);
+     yoksa state.json'daki son fiyat. FAIR P (EMA 21) botun
+     hesapladığı EMA olduğu için state.json'dan gelmeye devam eder. */
+  const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
   $('btcSpot').textContent=btc.price!=null?money0(btc.price):'—';
   $('fairP').textContent=btc.ema21!=null?priceFmt(btc.ema21):'—';
   const edge=btc.ema9!=null&&btc.ema21?((btc.ema9-btc.ema21)/btc.ema21*100):0;
@@ -802,7 +825,10 @@ function tickClock(){ const el=$('utcClock'); if(el) el.textContent=new Date().t
 tickClock(); setInterval(tickClock,1000);
 async function load(){
  try{
-  let r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});
+  const [r]=await Promise.all([
+    fetch('state.json?t='+Date.now(),{cache:'no-store'}),
+    fetchLiveBtc()
+  ]);
   if(!r.ok)throw Error('HTTP '+r.status);
   render(await r.json());
  }catch(e){
