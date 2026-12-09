@@ -107,8 +107,8 @@ tr[data-sym]{cursor:pointer}
 .ns-input .mh{display:flex;justify-content:space-between;font-size:9px;color:var(--muted);letter-spacing:.8px}
 .ns-input .mv{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;margin-top:3px}
 .ns-input .msub{font-size:9px;color:var(--muted);margin-top:2px}
-.ns-mid{position:relative;min-height:300px}
-#nsphere{width:100%;height:100%;min-height:300px;display:block}
+.ns-mid{position:relative;min-height:420px}
+#nsphere{width:100%;height:100%;min-height:420px;display:block}
 .ns-center{display:none}
 .ns-orbit{max-height:300px;overflow-y:auto;padding-right:4px}
 .ns-orbit::-webkit-scrollbar{width:5px}
@@ -673,7 +673,7 @@ function drawNSphere(){
   const dpr=window.devicePixelRatio||1;
   if(cv.width!==Math.round(w*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
   const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-  const R=Math.min(w,h)/2-40, cx=w/2, cy=h/2, TILT=0.42;
+  const R=Math.min(w,h)/2-28, cx=w/2, cy=h/2, TILT=0.6;
   const t=performance.now()/1000;
   nsAngle+=CALM?0:0.0035;
   /* yoğun parçacık torus: halka kalın, önde parlak arkada sönük */
@@ -706,9 +706,9 @@ function drawNSphere(){
   ctx.globalAlpha=1;
   ctx.fillStyle=NS_LEAD_COL; ctx.beginPath(); ctx.arc(cx,cy,coreR*0.55,0,Math.PI*2); ctx.fill();
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.font='800 26px Inter,Arial,sans-serif'; ctx.fillStyle=NS_LEAD_COL;
+  ctx.font='800 32px Inter,Arial,sans-serif'; ctx.fillStyle=NS_LEAD_COL;
   ctx.fillText(NS_LEAD, cx, cy-14);
-  ctx.font='700 15px Inter,Arial,sans-serif'; ctx.fillStyle='#17212b';
+  ctx.font='700 18px Inter,Arial,sans-serif'; ctx.fillStyle='#17212b';
   ctx.fillText('%'+NS_LEAD_PCT, cx, cy+12);
   ctx.font='400 9px ui-monospace,Menlo,monospace'; ctx.fillStyle='#7c8793';
   ctx.fillText(NS_VOTES?NS_VOTES+' yön oyu · '+NS_LEV+'x':'henüz yön oyu yok', cx, cy+30);
@@ -729,7 +729,7 @@ function drawNSphere(){
   });
   /* halka etiketleri: renkli haplar, halka bağlantı çizgisiyle */
   NS_PILLS.forEach(p=>{
-    const px=cx+Math.cos(p.a)*(R+32), py=cy+Math.sin(p.a)*(R*TILT+30);
+    const px=cx+Math.cos(p.a)*(R+26), py=cy+Math.sin(p.a)*(R*TILT+24);
     ctx.strokeStyle='rgba(52,120,200,0.45)'; ctx.lineWidth=1;
     ctx.beginPath(); ctx.moveTo(cx+Math.cos(p.a)*R, cy+Math.sin(p.a)*R*TILT); ctx.lineTo(px-Math.cos(p.a)*14, py-Math.sin(p.a)*10); ctx.stroke();
     ctx.font='700 9px ui-monospace,Menlo,monospace';
