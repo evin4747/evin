@@ -445,6 +445,18 @@ def default_state() -> dict:
         "daily_loss_limit_hit": False,
         "open_positions": [],
         "recent_trades": [],
+        # Omurluk sayac: recent_trades 50 ile sinirli oldugu icin
+        # toplam islem / kazanma orani pencereden dusen islemleri
+        # kaybediyordu. lifetime hic sifirlanmaz ve liste kesilmesinden
+        # etkilenmez; realized_pnl tum kapanan islemlerin toplami.
+        "lifetime": {
+            "total_trades": 0,
+            "winning_trades": 0,
+            "losing_trades": 0,
+            "long_trades": 0,
+            "short_trades": 0,
+            "realized_pnl": 0.0,
+        },
         "signals": {},
         # Kapanis yoneticisi (close_position modulu): her tur calisir,
         # kontrol edilen pozisyon sayisi + kapanis nedenleri gercek veridir.
@@ -487,6 +499,7 @@ def load_state(path: Path) -> dict:
         try:
             with open(path, encoding="utf-8") as f:
                 st = json.load(f)
+            had_lifetime = isinstance(st.get("lifetime"), dict)
             # eski state ile uyumluluk: eksik alanlari tamamla
             base = default_state()
             for k, v in base.items():
@@ -494,6 +507,25 @@ def load_state(path: Path) -> dict:
             st.setdefault("universe", base["universe"])
             for k, v in base["universe"].items():
                 st["universe"].setdefault(k, v)
+            # lifetime alani eksik anahtarlar icin tamamla
+            for k, v in base["lifetime"].items():
+                st["lifetime"].setdefault(k, v)
+            if not had_lifetime:
+                # Ilk yukseltme: mevcut state'ten tohumla. O anki
+                # total/winning/losing degerleri 50'lik pencereden
+                # gelir; pencereden dusmus eski islemlerin
+                # kazanma/kaybetme sayisi bilinmiyor, uydurulmuyor.
+                # realized_pnl bakiyeden turetilir (tum gecmisi kapsar).
+                st["lifetime"] = {
+                    "total_trades": int(st.get("total_trades") or 0),
+                    "winning_trades": int(st.get("winning_trades") or 0),
+                    "losing_trades": int(st.get("losing_trades") or 0),
+                    "long_trades": int(st.get("long_trades") or 0),
+                    "short_trades": int(st.get("short_trades") or 0),
+                    "realized_pnl": round(float(st.get("balance") or START_BALANCE) - START_BALANCE, 2),
+                }
+                log(f"lifetime sayaci tohumlandi: {st['lifetime']} "
+                    "(50'lik pencereden; dusmus islemler bilinmiyor)")
             # risk / strateji ayarlari koddan gelir; eski state.json'daki
             # bayat degerler korunmaz, her acilista guncel sabitlerle ezilir.
             st["risk"] = base["risk"]
@@ -514,14 +546,26 @@ def save_state(path: Path, state: dict) -> None:
 
 
 def recalc_stats(state: dict) -> None:
-    """Kapanan islemlerden istatistikleri yeniden hesapla."""
+    """Kapanan islemlerden istatistikleri yeniden hesapla.
+    Toplam islem / kazanma orani OMURLUK sayactan gelir; recent_trades
+    50 ile sinirli oldugu icin pencereden hesaplansaydi eski islemler
+    kaybolurdu. trades_per_hour ve avg_hold_seconds pencere bazlidir,
+    recent_trades'ten hesaplanmaya devam eder."""
     trades = state.get("recent_trades", [])
-    # recent_trades en yeni en basta tutulur; tum gecmis icin yeterli
-    total = len(trades)
-    wins = sum(1 for t in trades if t.get("pnl", 0) > 0)
-    losses = sum(1 for t in trades if t.get("pnl", 0) <= 0 and t.get("pnl") is not None)
-    longs = sum(1 for t in trades if t.get("direction") == "LONG")
-    shorts = sum(1 for t in trades if t.get("direction") == "SHORT")
+    lt = state.get("lifetime")
+    if isinstance(lt, dict) and lt.get("total_trades"):
+        total = int(lt.get("total_trades") or 0)
+        wins = int(lt.get("winning_trades") or 0)
+        losses = int(lt.get("losing_trades") or 0)
+        longs = int(lt.get("long_trades") or 0)
+        shorts = int(lt.get("short_trades") or 0)
+    else:
+        # lifetime yoksa (eski test state'leri) eski davranis: pencereden
+        total = len(trades)
+        wins = sum(1 for t in trades if t.get("pnl", 0) > 0)
+        losses = sum(1 for t in trades if t.get("pnl", 0) <= 0 and t.get("pnl") is not None)
+        longs = sum(1 for t in trades if t.get("direction") == "LONG")
+        shorts = sum(1 for t in trades if t.get("direction") == "SHORT")
     state["total_trades"] = total
     state["winning_trades"] = wins
     state["losing_trades"] = losses
@@ -628,6 +672,21 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
     }
     state["recent_trades"].insert(0, trade)
     state["recent_trades"] = state["recent_trades"][:50]
+    # omurluk sayac: liste kesilmesinden etkilenmez, hic sifirlanmaz
+    lt = state.setdefault("lifetime", {
+        "total_trades": 0, "winning_trades": 0, "losing_trades": 0,
+        "long_trades": 0, "short_trades": 0, "realized_pnl": 0.0,
+    })
+    lt["total_trades"] = int(lt.get("total_trades") or 0) + 1
+    if pnl > 0:
+        lt["winning_trades"] = int(lt.get("winning_trades") or 0) + 1
+    else:
+        lt["losing_trades"] = int(lt.get("losing_trades") or 0) + 1
+    if pos["direction"] == "LONG":
+        lt["long_trades"] = int(lt.get("long_trades") or 0) + 1
+    else:
+        lt["short_trades"] = int(lt.get("short_trades") or 0) + 1
+    lt["realized_pnl"] = round(float(lt.get("realized_pnl") or 0.0) + pnl, 2)
     state["open_positions"] = [p for p in state["open_positions"] if p is not pos]
     # gunluk PnL (gerceklesen)
     if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
