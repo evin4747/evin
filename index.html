@@ -108,6 +108,13 @@ tr[data-sym]{cursor:pointer}
 .ns-input .mv{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;margin-top:3px}
 .ns-input .msub{font-size:9px;color:var(--muted);margin-top:2px}
 .ns-mid{position:relative;min-height:420px}
+.ns-corner{position:absolute;font-size:9px;color:var(--muted);z-index:2;pointer-events:none}
+.ns-corner span{display:block;font-size:8px;letter-spacing:1.2px;margin-bottom:2px}
+.ns-corner b{font-size:15px;color:var(--text);font-weight:800}
+.ns-corner.tl{top:10px;left:12px}
+.ns-corner.tr{top:10px;right:12px;text-align:right}
+.ns-corner.bl{bottom:10px;left:12px}
+.ns-corner.br{bottom:10px;right:12px;text-align:right}
 #nsphere{width:100%;height:100%;min-height:420px;display:block}
 .ns-center{display:none}
 .ns-orbit{max-height:300px;overflow-y:auto;padding-right:4px}
@@ -169,6 +176,10 @@ tr[data-sym]{cursor:pointer}
   </div>
   <div class="ns-mid">
    <canvas id="nsphere"></canvas>
+   <div class="ns-corner tl"><span>BTC FİYAT</span><b id="nsCornerBtc">—</b></div>
+   <div class="ns-corner tr"><span>BAKİYE</span><b id="nsCornerEq">—</b></div>
+   <div class="ns-corner bl"><span>KAZANMA</span><b id="nsCornerWin">—</b></div>
+   <div class="ns-corner br"><span>AÇIK POZİSYON</span><b id="nsCornerOpen">—</b></div>
    <div class="ns-center"><b id="nsphereLead">—</b><small id="nsphereLeadSub">piyasa eğilimi</small></div>
   </div>
   <div>
@@ -676,6 +687,11 @@ function drawNSphere(){
   const R=Math.min(w,h)/2-28, cx=w/2, cy=h/2, TILT=0.6;
   const t=performance.now()/1000;
   nsAngle+=CALM?0:0.0035;
+  /* arkaya yön ışığı: boşluğu yön rengiyle doldurur */
+  const glow=ctx.createRadialGradient(cx,cy,10,cx,cy,Math.max(w,h)*0.62);
+  glow.addColorStop(0,NS_LEAD_COL); glow.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.globalAlpha=0.10; ctx.fillStyle=glow; ctx.fillRect(0,0,w,h);
+  ctx.globalAlpha=1;
   /* yoğun parçacık torus: halka kalın, önde parlak arkada sönük */
   TORUS.forEach(p=>{
     const th=p.th+nsAngle, rr=1+p.mr*Math.cos(p.ph);
@@ -764,6 +780,11 @@ function renderShell(d){
   if(rf){ const b=(d.signals&&d.signals.BTC)||{}; rf.innerHTML=b.price?('BTC <b>'+Number(b.price).toLocaleString('en-US',{maximumFractionDigits:0})+'</b> · '+((b.direction||'').toUpperCase()||'—')):'—'; }
   $('meshstatus').textContent='● '+active+' AKTİF / '+mods.length+' MODÜL';
   renderTopModules(d, mods);
+  /* yörünge köşe bilgileri */
+  const cb=$('nsCornerBtc'); if(cb){ const b=(d.signals&&d.signals.BTC)||{}; cb.textContent=b.price?('$'+Number(b.price).toLocaleString('en-US',{maximumFractionDigits:0})):'—'; }
+  const ce=$('nsCornerEq'); if(ce) ce.textContent=d.equity!=null?('$'+Number(d.equity).toLocaleString('en-US',{maximumFractionDigits:0})):'—';
+  const cw=$('nsCornerWin'); if(cw) cw.textContent=d.win_rate!=null?('%'+Number(d.win_rate).toFixed(1)):'—';
+  const co=$('nsCornerOpen'); if(co) co.textContent=(d.open_positions||[]).length;
 }
 function renderEdgeDecision(d){
   const sigs=Object.values(d.signals||{});
