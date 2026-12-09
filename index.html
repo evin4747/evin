@@ -153,7 +153,7 @@ tr[data-sym]{cursor:pointer}
 <section class="card nshell" id="topModStrip">
  <div class="nshellhead">
   <span class="pulse" aria-label="canlı"></span>
-  <div class="heading" id="topModTitle">◆ NEURAL SHELL · 27 AKTİF MODÜL</div>
+  <div class="heading" id="topModTitle">◆ EVİN ORBIT · 27 AKTİF MODÜL</div>
   <span class="livebadge">● CANLI ÇALIŞIYOR</span>
   <div class="nshellmeta">
    <span>Son tarama: <b id="topModTime">—</b></span>
@@ -176,7 +176,7 @@ tr[data-sym]{cursor:pointer}
    <div class="ns-orbit" id="topModGrid"><div style="color:var(--muted);font-size:11px">Modüller yükleniyor…</div></div>
   </div>
  </div>
- <div class="nshellfoot">Küre bir beyindir: 27 modülün her biri kürenin içinde bir düğümdür. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, önündeki düğümün adı yanında yazar. Merkezdeki yön, 27 modülün oy toplamıdır.</div>
+ <div class="nshellfoot">Yörünge bir beyindir: 27 modül halkalarda döner. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, öndeki düğümün adı yanında yazar. Merkezdeki yön, 27 modülün oy toplamıdır.</div>
 </section>
 
 <div class="grid3">
@@ -603,7 +603,7 @@ function renderTopModules(d, mods){
   const grid=$('topModGrid'); if(!grid) return;
   const active=mods.filter(m=>{ const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0); return t>0; }).length;
   const waiting=mods.length-active;
-  $('topModTitle').textContent='◆ NEURAL SHELL · '+mods.length+' AKTİF MODÜL';
+  $('topModTitle').textContent='◆ EVİN ORBIT · '+mods.length+' AKTİF MODÜL';
   $('topModActive').textContent=active+' / '+mods.length;
   $('topModWait').textContent=waiting;
   const scanned=(d.universe&&d.universe.scanned_coins)||Object.keys(d.signals||{}).length;
@@ -649,41 +649,56 @@ function renderTopModules(d, mods){
     return `<div class="ns-orow"><span class="dot ${on?'live':'wait'}"></span><span style="min-width:0"><b>${esc(m.id)}</b><br><span class="nm">${esc(LONGN[m.id]||m.id)}</span></span><span class="st" style="color:${col}">${on?'● AKTİF':'● BEKLİYOR'} · ${lab[dom]}<br><span class="vt">${vote}</span></span></div>`;
   }).join('');
 }
-/* ---- ÜST KÜRE: BEYİN — 27 modül kürenin içindeki düğümlerdir, sağa sola komut verir ---- */
+/* ---- ÜST YÖRÜNGE: videodaki dönen halka — 27 modül yörüngede döner, merkeze komut verir ---- */
 let nsAngle=0, NS_MODS=[], NS_LEAD_COL='#7c8793';
-const NS_POS=[];
-(function(){ const N=27; for(let i=0;i<N;i++){ const y=1-(i/(N-1))*2; const r=Math.sqrt(Math.max(0,1-y*y)); const th=i*2.399963; NS_POS.push([Math.cos(th)*r,y,Math.sin(th)*r]); } })();
+const NS_PILLS=[
+  {t:'27 MODÜL', a:-Math.PI/2},
+  {t:'10x KALDIRAÇ', a:-Math.PI/4},
+  {t:'STOP %1 · TP %2', a:0},
+  {t:'120 DK · MAX 10', a:Math.PI/2},
+  {t:'BTC FİLTRE', a:Math.PI},
+  {t:'EXIT GUARD', a:Math.PI*3/4},
+];
+function nsPill(ctx,x,y,w,h,r){
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
 function drawNSphere(){
   const cv=$('nsphere'); if(!cv) return;
   const box=cv.parentElement, w=box.clientWidth||320, h=box.clientHeight||320;
   const dpr=window.devicePixelRatio||1;
   if(cv.width!==Math.round(w*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
   const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-  const R=Math.min(w,h)/2-16, cx=w/2, cy=h/2;
+  const R=Math.min(w,h)/2-34, cx=w/2, cy=h/2, TILT=0.42;
   const t=performance.now()/1000;
-  nsAngle+=CALM?0:0.004;
-  const ca=Math.cos(nsAngle), sa=Math.sin(nsAngle);
-  const rot=p=>{ const x=p[0]*ca+p[2]*sa, z=-p[0]*sa+p[2]*ca; return {x:cx+x*R, y:cy+p[1]*R, z, s:(z+1)/2, rx:x, ry:p[1], rz:z}; };
-  /* arka plan sinir tozu */
-  const dust=SPHERE_PTS.map(rot);
-  ctx.fillStyle='#8fb4d9';
-  dust.forEach(p=>{ ctx.globalAlpha=0.10+0.22*p.s; ctx.beginPath(); ctx.arc(p.x,p.y,0.8+0.9*p.s,0,Math.PI*2); ctx.fill(); });
-  ctx.globalAlpha=1;
-  /* modül düğümleri: küre üstünde Fibonacci dağılımı */
-  const nodes=NS_MODS.map((m,i)=>{ const p=rot(NS_POS[i%NS_POS.length]); return {...m, ...p}; });
-  /* düğüm-düğüm sinapslar */
-  for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++){
-    const a=nodes[i], b=nodes[j];
-    const d3=Math.hypot(a.rx-b.rx,a.ry-b.ry,a.rz-b.rz);
-    if(d3<0.85){
-      ctx.strokeStyle=`rgba(52,120,200,${0.10+0.25*Math.min(a.s,b.s)})`; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  nsAngle+=CALM?0:0.0035;
+  const RINGS=[1,0.72,0.45];
+  /* yörünge halkaları (eğik elips) */
+  RINGS.forEach((k,ri)=>{
+    ctx.strokeStyle='rgba(52,120,200,'+(0.28-ri*0.07)+')'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.ellipse(cx,cy,R*k,R*k*TILT,0,0,Math.PI*2); ctx.stroke();
+  });
+  /* halka tozu: halkalar üzerinde dönen küçük noktalar */
+  for(let ri=0;ri<3;ri++){
+    const k=RINGS[ri];
+    for(let j=0;j<48;j++){
+      const a=nsAngle*0.6+j*(Math.PI*2/48)+ri*0.5;
+      const s=(Math.sin(a)+1)/2;
+      ctx.globalAlpha=0.08+0.20*s; ctx.fillStyle='#5b8fd6';
+      ctx.beginPath(); ctx.arc(cx+Math.cos(a)*R*k, cy+Math.sin(a)*R*k*TILT, 0.8+0.8*s, 0, Math.PI*2); ctx.fill();
     }
   }
+  ctx.globalAlpha=1;
+  /* 27 modül düğümü: 3 halka × 9, yörüngede döner */
+  const nodes=NS_MODS.map((m,i)=>{
+    const ri=i%3, slot=Math.floor(i/3), k=RINGS[ri];
+    const a=nsAngle+slot*(Math.PI*2/9)+ri*0.4;
+    const s=(Math.sin(a)+1)/2;
+    return {...m, x:cx+Math.cos(a)*R*k, y:cy+Math.sin(a)*R*k*TILT, s, a};
+  });
   /* aktif modülden merkeze komut hattı */
   nodes.forEach(n=>{
     if(!n.on) return;
-    ctx.strokeStyle=n.col; ctx.globalAlpha=0.25+0.35*n.s; ctx.lineWidth=1.2;
+    ctx.strokeStyle=n.col; ctx.globalAlpha=0.20+0.35*n.s; ctx.lineWidth=1.2;
     ctx.beginPath(); ctx.moveTo(n.x,n.y); ctx.lineTo(cx,cy); ctx.stroke();
   });
   ctx.globalAlpha=1;
@@ -702,10 +717,23 @@ function drawNSphere(){
     ctx.globalAlpha=0.5+0.5*n.s; ctx.fillStyle=n.col;
     ctx.beginPath(); ctx.arc(n.x,n.y,r,0,Math.PI*2); ctx.fill();
     ctx.globalAlpha=1;
-    if(n.z>0.55){
+    if(n.s>0.85){
       ctx.font='700 9px ui-monospace,Menlo,monospace'; ctx.fillStyle=n.col; ctx.textAlign='center';
       ctx.fillText(n.id, n.x, n.y-r-6);
     }
+  });
+  /* halka etiketleri (videodaki haplar gibi) */
+  NS_PILLS.forEach(p=>{
+    const px=cx+Math.cos(p.a)*(R+26), py=cy+Math.sin(p.a)*(R*TILT+26);
+    ctx.font='700 9px ui-monospace,Menlo,monospace';
+    const tw=ctx.measureText(p.t).width;
+    const pw=tw+14, ph=18;
+    nsPill(ctx, px-pw/2, py-ph/2, pw, ph, 9);
+    ctx.fillStyle='rgba(255,255,255,0.92)'; ctx.fill();
+    ctx.strokeStyle='#2563eb'; ctx.lineWidth=1; ctx.stroke();
+    ctx.fillStyle='#2563eb'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(p.t, px, py+0.5);
+    ctx.textBaseline='alphabetic';
   });
   ctx.globalAlpha=1;
   if(!CALM) requestAnimationFrame(drawNSphere);
