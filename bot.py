@@ -17,13 +17,13 @@ Evren (guncel kapsam):
   bir grup (BATCH_SIZE = 20 coin) icin mum cekilir, gruplar sirayla
   doner. Acik pozisyonlar ise her dongude kontrol edilir (risk icin).
 
-Strateji (5dk mum):
+Strateji (15dk mum — Patron 2026-12-09: 5dk gürültü çok, kazanma düşük):
 - EMA 9 / EMA 21 kesisimi + momentum + hacim onayi.
 - EMA9 > EMA21, momentum yukari, hacim ortalamanin ustundeyse LONG.
 - EMA9 < EMA21, momentum asagi, hacim ortalamanin ustundeyse SHORT.
 - Cift yonlu. Sadece long degil.
-- Sinyal filtreleri (sadece yeni islem acarken): BTC 5dk trendine ters
-  yon islem acilmaz; 15m/1h trend ters yondeyse sinyal engellenir;
+- Sinyal filtreleri (sadece yeni islem acarken): BTC 15dk trendine ters
+  yon islem acilmaz; 1h trend ters yondeyse sinyal engellenir;
   order book dengesizligi sinyalin tersi yondeyse, funding cok
   kalabalik taraftaysa veya open interest belirgin dusuyorsa da
   engellenir. Engellenen sinyal state.json'da filtered/filter_reason
@@ -75,7 +75,7 @@ MAX_OPEN_POSITIONS = 10
 MAX_HOLD_MINUTES = 120
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
-BAR = "5m"
+BAR = "15m"
 CANDLE_LIMIT = 100
 
 # Evren / tarama
