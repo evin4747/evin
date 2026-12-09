@@ -86,9 +86,9 @@ LOOP_INTERVAL = 30             # saniye
 UNIVERSE_REFRESH_MINUTES = 60
 
 MOMENTUM_LOOKBACK = 5          # mum
-MOMENTUM_MIN_PCT = 0.05        # %0,05
-EMA_SEP_MIN_PCT = 0.02         # %0,02
-VOLUME_RATIO_MIN = 0.8         # son hacim >= ortalamanin %80'i
+MOMENTUM_MIN_PCT = 0.20        # %0,20 (eskiden %0,05 — cok gevsekti)
+EMA_SEP_MIN_PCT = 0.05         # %0,05 (eskiden %0,02 — cok gevsekti)
+VOLUME_RATIO_MIN = 1.0         # son hacim >= ortalamanin %100'u (eskiden %80'i)
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
 # Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
