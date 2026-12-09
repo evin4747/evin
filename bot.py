@@ -23,8 +23,11 @@ Strateji (5dk mum):
 - EMA9 < EMA21, momentum asagi, hacim ortalamanin ustundeyse SHORT.
 - Cift yonlu. Sadece long degil.
 - Sinyal filtreleri (sadece yeni islem acarken): BTC 5dk trendine ters
-  yon islem acilmaz; 15m/1h trend ters yondeyse sinyal engellenir.
-  Engellenen sinyal state.json'da filtered/filter_reason ile isaretlenir.
+  yon islem acilmaz; 15m/1h trend ters yondeyse sinyal engellenir;
+  order book dengesizligi sinyalin tersi yondeyse, funding cok
+  kalabalik taraftaysa veya open interest belirgin dusuyorsa da
+  engellenir. Engellenen sinyal state.json'da filtered/filter_reason
+  ile isaretlenir.
 
 Risk:
 - Sanal bakiye: 10.000 USDT
@@ -91,6 +94,12 @@ VOLUME_RATIO_MIN = 0.8         # son hacim >= ortalamanin %80'i
 # Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
 BTC_FILTER = True   # BTC 5dk trendine (EMA9/EMA21) ters yon islem acma
 MTF_FILTER = True   # 15m/1h trend ters yondeyse sinyali engelle
+OB_FILTER = True    # Order book dengesizligi sinyalin tersi yondeyse engelle
+OB_IMBALANCE_MIN = 0.2   # |ob_imbalance| esigi (-1...+1 arasi)
+FUNDING_FILTER = True    # Funding cok kalabalik taraftaysa o yonu engelle
+FUNDING_RATE_MAX = 0.0005  # |funding_rate| esigi (8 saatlik oran)
+OI_FILTER = True         # OI belirgin dusuyorsa sinyal yonuyle celisir, engelle
+OI_DROP_MIN_PCT = 2.0    # OI dusus esigi (%)
 
 # Cekirdek coinler (hacim siralamasinda zaten en ustteler; testte
 # ilk grupta olduklarini garanti etmek icin ayrica tutulur)
@@ -377,6 +386,32 @@ def filter_reason(state: dict, sig: dict) -> str | None:
                 bad.append("1h YUKARI")
         if bad:
             return "MTF filtresi: " + ", ".join(bad) + f" — {direction} engellendi"
+    # 3) Order book filtresi: emir defteri sinyalin tersi yonde agirlikliysa
+    #    engelle. ob_imbalance None ise (veri cekilememisse) yok say.
+    if OB_FILTER:
+        ob = sig.get("ob_imbalance")
+        if ob is not None:
+            if direction == "LONG" and ob < -OB_IMBALANCE_MIN:
+                return f"OB filtresi: order book satici agirlikli ({ob:+.2f}), LONG engellendi"
+            if direction == "SHORT" and ob > OB_IMBALANCE_MIN:
+                return f"OB filtresi: order book alici agirlikli ({ob:+.2f}), SHORT engellendi"
+    # 4) Funding filtresi: funding cok pozitifse long'lar, cok negatifse
+    #    short'lar kalabalik demektir; kalabalik tarafi engelle.
+    #    funding_rate None ise (veri yok) yok say.
+    if FUNDING_FILTER:
+        fr = sig.get("funding_rate")
+        if fr is not None:
+            if direction == "LONG" and fr > FUNDING_RATE_MAX:
+                return f"Funding filtresi: funding cok yuksek (+{fr:.4%}), LONG engellendi"
+            if direction == "SHORT" and fr < -FUNDING_RATE_MAX:
+                return f"Funding filtresi: funding cok negatif ({fr:.4%}), SHORT engellendi"
+    # 5) Open interest onayi: OI sinyal yonuyle birlikte artmali; belirgin
+    #    dusus celiskidir (pozisyonlar kapaniyor demektir).
+    #    oi_change_pct None ise (ilk tarama, onceki veri yok) yok say.
+    if OI_FILTER:
+        oi_ch = sig.get("oi_change_pct")
+        if oi_ch is not None and oi_ch < -OI_DROP_MIN_PCT:
+            return f"OI filtresi: open interest %{abs(oi_ch):.2f} dusuyor, {direction} engellendi"
     return None
 
 
@@ -389,7 +424,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "EMA 9/21 kesisimi + momentum + hacim onayi, cift yonlu (LONG/SHORT); yeni islemde BTC trend filtresi + 15m/1h onayi",
+        "strategy": "EMA 9/21 kesisimi + momentum + hacim onayi, cift yonlu (LONG/SHORT); yeni islemde BTC trend filtresi + 15m/1h onayi + order book + funding + OI onayi",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -794,6 +829,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     state["daily_loss_limit_hit"] = False
     btc_blocked = 0
     mtf_blocked = 0
+    ob_blocked = 0
+    funding_blocked = 0
+    oi_blocked = 0
     if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
         opened = 0
         for sym in scanned:
@@ -814,8 +852,14 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 sig["filter_reason"] = why
                 if why.startswith("BTC"):
                     btc_blocked += 1
-                else:
+                elif why.startswith("MTF"):
                     mtf_blocked += 1
+                elif why.startswith("OB"):
+                    ob_blocked += 1
+                elif why.startswith("Funding"):
+                    funding_blocked += 1
+                elif why.startswith("OI"):
+                    oi_blocked += 1
                 log(f"  {sym} {sig['signal']} filtrelendi: {why}")
                 continue
             sig["filtered"] = False
@@ -831,8 +875,14 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     state["filters"] = {
         "btc_filter": BTC_FILTER,
         "mtf_filter": MTF_FILTER,
+        "ob_filter": OB_FILTER,
+        "funding_filter": FUNDING_FILTER,
+        "oi_filter": OI_FILTER,
         "btc_blocked": btc_blocked,
         "mtf_blocked": mtf_blocked,
+        "ob_blocked": ob_blocked,
+        "funding_blocked": funding_blocked,
+        "oi_blocked": oi_blocked,
         "updated_at": now_iso(),
     }
 
