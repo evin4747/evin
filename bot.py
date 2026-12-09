@@ -32,11 +32,11 @@ Strateji (5dk mum):
 Risk:
 - Sanal bakiye: 10.000 USDT
 - Islem basina risk: %1
-- Kaldirac: max 5x (sabit 5x kullanilir)
-- Stop-loss: giristen %1,0 uzaklikta, take-profit: %2,0 (2:1)
+- Kaldirac: max 10x (sabit 10x kullanilir)
+- Stop-loss: giristen %1,0 uzaklikta, take-profit: %2,0 (1:2)
 - Gunluk zarar limiti YOK — bot zararda da durmadan calisir
   (Patron 2026-12-08: "gunluk limit yok hep calissin").
-- Max 5 acik pozisyon, max tutma 120 dakika.
+- Max 10 acik pozisyon, max tutma 120 dakika.
 - Islem ucreti varsayimi: gidis-donus toplam %0,10 (notional uzerinden).
 
 Calistirma:
@@ -66,12 +66,12 @@ TIMEOUT = 10
 # --- Sabitler ---------------------------------------------------------
 START_BALANCE = 10_000.0
 RISK_PER_TRADE = 0.01          # %1
-MAX_LEVERAGE = 5
-LEVERAGE = 5
+MAX_LEVERAGE = 10
+LEVERAGE = 10
 SL_PCT = 0.01                 # %1,0
 TP_PCT = 0.02                  # %2,0
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Sanal 2026-12-08: "günlük limit yok hep çalışsın")
-MAX_OPEN_POSITIONS = 5
+MAX_OPEN_POSITIONS = 10
 MAX_HOLD_MINUTES = 120
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
@@ -609,8 +609,8 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     notional = risk_amount / SL_PCT
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
-    # Bu ayarlarla (risk %1, SL %1, 5x) bir pozisyon $2.000 marjin ister;
-    # pratikte en fazla 4-5 pozisyon acilir, fazlasi marjin yetmedigi icin acilmaz.
+    # Bu ayarlarla (risk %1, SL %1, 10x) bir pozisyon $1.000 marjin ister;
+    # pratikte en fazla 10 pozisyon acilir, fazlasi marjin yetmedigi icin acilmaz.
     used_margin = sum(p.get("margin", 0) for p in state["open_positions"])
     if used_margin + margin > equity * 1.00:
         log(f"  {symbol}: marjin limiti dolu, islem acilmadi.")
