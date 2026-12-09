@@ -22,6 +22,9 @@ Strateji (5dk mum):
 - EMA9 > EMA21, momentum yukari, hacim ortalamanin ustundeyse LONG.
 - EMA9 < EMA21, momentum asagi, hacim ortalamanin ustundeyse SHORT.
 - Cift yonlu. Sadece long degil.
+- Sinyal filtreleri (sadece yeni islem acarken): BTC 5dk trendine ters
+  yon islem acilmaz; 15m/1h trend ters yondeyse sinyal engellenir.
+  Engellenen sinyal state.json'da filtered/filter_reason ile isaretlenir.
 
 Risk:
 - Sanal bakiye: 10.000 USDT
@@ -83,6 +86,11 @@ MOMENTUM_LOOKBACK = 5          # mum
 MOMENTUM_MIN_PCT = 0.05        # %0,05
 EMA_SEP_MIN_PCT = 0.02         # %0,02
 VOLUME_RATIO_MIN = 0.8         # son hacim >= ortalamanin %80'i
+
+# Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
+# Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
+BTC_FILTER = True   # BTC 5dk trendine (EMA9/EMA21) ters yon islem acma
+MTF_FILTER = True   # 15m/1h trend ters yondeyse sinyali engelle
 
 # Cekirdek coinler (hacim siralamasinda zaten en ustteler; testte
 # ilk grupta olduklarini garanti etmek icin ayrica tutulur)
@@ -334,6 +342,44 @@ def analyse(candles: list[dict]) -> dict | None:
     }
 
 
+def filter_reason(state: dict, sig: dict) -> str | None:
+    """Yeni pozisyon acmadan once sinyal filtreleri.
+    Engellenecekse gercek gerekceyi dondurur, degilse None.
+    state['signals'] degistirmez (sadece okur) — bu sayede acik
+    pozisyonlarin 'SINYAL DONUSU' kapanisi ve panelin modul oylari
+    etkilenmez; engellenen sinyal ayri alanlarla isaretlenir.
+    Yeni API cagrisi yapmaz: BTC yonu signals['BTC']'den, 15m/1h
+    trend o sembolun zaten cekilmis alanlarindan okunur."""
+    direction = sig.get("signal")
+    if direction not in ("LONG", "SHORT"):
+        return None
+    # 1) BTC trend filtresi: BTC 5dk EMA yonune ters islem acma.
+    #    BTC YATAY veya BTC verisi yoksa filtre uygulanmaz.
+    if BTC_FILTER:
+        btc_dir = state.get("signals", {}).get("BTC", {}).get("direction")
+        if btc_dir == "YUKARI" and direction == "SHORT":
+            return "BTC filtresi: BTC yukarida (EMA9>EMA21), SHORT engellendi"
+        if btc_dir == "ASAGI" and direction == "LONG":
+            return "BTC filtresi: BTC asagida (EMA9<EMA21), LONG engellendi"
+    # 2) Coklu zaman dilimi onayi: 15m/1h trend ters yondeyse engelle.
+    #    trend alani None/eksikse (veri cekilememisse) o dilim yok sayilir.
+    if MTF_FILTER:
+        bad = []
+        if direction == "LONG":
+            if sig.get("trend_15m") == "ASAGI":
+                bad.append("15m ASAGI")
+            if sig.get("trend_1h") == "ASAGI":
+                bad.append("1h ASAGI")
+        else:  # SHORT
+            if sig.get("trend_15m") == "YUKARI":
+                bad.append("15m YUKARI")
+            if sig.get("trend_1h") == "YUKARI":
+                bad.append("1h YUKARI")
+        if bad:
+            return "MTF filtresi: " + ", ".join(bad) + f" — {direction} engellendi"
+    return None
+
+
 # --- State ---------------------------------------------------------------
 def default_state() -> dict:
     today = datetime.now(timezone.utc).date().isoformat()
@@ -343,7 +389,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "EMA 9/21 kesisimi + momentum + hacim onayi, cift yonlu (LONG/SHORT)",
+        "strategy": "EMA 9/21 kesisimi + momentum + hacim onayi, cift yonlu (LONG/SHORT); yeni islemde BTC trend filtresi + 15m/1h onayi",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -746,6 +792,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
     #    olsa durmadan calisir, yeni islem acmaya devam eder.
     state["daily_loss_limit_hit"] = False
+    btc_blocked = 0
+    mtf_blocked = 0
     if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
         opened = 0
         for sym in scanned:
@@ -756,6 +804,22 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 continue
             if any(p["symbol"] == sym for p in state["open_positions"]):
                 continue
+            # Sinyal filtreleri — sadece yeni islem acarken. Sinyalin
+            # kendisi degistirilmez (acik pozisyonlarin 'SINYAL DONUSU'
+            # kapanisi ayni kalir); engellenen sinyal filtered /
+            # filter_reason alanlariyla isaretlenir.
+            why = filter_reason(state, sig)
+            if why:
+                sig["filtered"] = True
+                sig["filter_reason"] = why
+                if why.startswith("BTC"):
+                    btc_blocked += 1
+                else:
+                    mtf_blocked += 1
+                log(f"  {sym} {sig['signal']} filtrelendi: {why}")
+                continue
+            sig["filtered"] = False
+            sig.pop("filter_reason", None)
             coin = next((c for c in tradable if c["symbol"] == sym), None)
             if coin and open_position(state, sym, coin["instId"], sig):
                 opened += 1
@@ -763,6 +827,14 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             log("  Bu grupta yeni islem sinyali yok (veya zaten acik).")
     else:
         log(f"  Max acik pozisyon ({MAX_OPEN_POSITIONS}) dolu.")
+    # Filtre sayaci (gercek sayilar; state.json'da seffaf tutulur)
+    state["filters"] = {
+        "btc_filter": BTC_FILTER,
+        "mtf_filter": MTF_FILTER,
+        "btc_blocked": btc_blocked,
+        "mtf_blocked": mtf_blocked,
+        "updated_at": now_iso(),
+    }
 
     recalc_stats(state)
     # gunluk PnL: equity bazli (gerceklesen + gerceklesmemis), gun basina gore
