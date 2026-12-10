@@ -1,9 +1,11 @@
-name: EVIN Bot
+name: EVIN Bot G20V
 
-# EVIN botu GitHub sunucularinda 7/24 calisir.
+# EVIN G20V botu GitHub sunucularinda 7/24 calisir.
 # Telefon/PC acik olmasi gerekmez: her 10 dakikada bir bot calisir,
-# state.json guncellenir ve repoya geri yazilir. Panel (GitHub Pages)
-# bu state.json'u okudugu icin canli kalir.
+# state_g20v.json guncellenir ve repoya geri yazilir. Panel (GitHub Pages)
+# bu state_g20v.json'u okudugu icin canli kalir.
+# Strateji: 1H kirilim + 4H trend + hacim + 4H ADX>=25 + ATR stop +
+# BTC 1D ADX>=20 ve volatilite kapisi (backtest tur 9, G20V).
 # PAPER / SANAL: API key yok, gercek emir yok, hicbir secret kullanilmaz.
 
 on:
@@ -15,7 +17,7 @@ permissions:
   contents: write
 
 # Ayni anda iki bot kosmasin: biri bitmeden digeri baslamasin,
-# state.json cakismasin.
+# state_g20v.json cakismasin.
 concurrency:
   group: evin-bot
   cancel-in-progress: false
@@ -36,15 +38,15 @@ jobs:
         run: pip install requests
 
       - name: Botu bir tur calistir (tam tarama)
-        # bot.py repo'daki state.json'u yukleyip korur (load_state),
+        # bot_g20v.py repo'daki state_g20v.json'u yukleyip korur (load_state),
         # sifirdan baslamaz: bakiye, acik pozisyonlar ve gecmis korunur.
         # 12 grup x 20 coin = tam evren taramasi.
-        run: python3 bot.py --once --scan-batches 12
+        run: python3 bot_g20v.py --once --scan-batches 12
 
-      - name: state.json degistiyse repoya yaz
+      - name: state_g20v.json degistiyse repoya yaz
         run: |
           git config user.name "EVIN Bot"
           git config user.email "evin-bot@users.noreply.github.com"
-          git add state.json
-          git diff --cached --quiet || git commit -m "Bot: state.json guncelle"
+          git add state_g20v.json
+          git diff --cached --quiet || git commit -m "Bot: state_g20v.json guncelle"
           git push
