@@ -328,10 +328,15 @@ def analyse(candles: list[dict]) -> dict | None:
     vol_ratio = (vols[-1] / avg_vol) if avg_vol > 0 else 0.0
     sep_pct = abs(ema9 - ema21) / ema21 * 100 if ema21 else 0.0
 
-    # Gercek EMA kesismesi: son kapanmis mumda yon degismis olmali.
+    # Gercek EMA kesismesi: son 2 kapanmis mumda yon degismis olmali.
+    # (Tek mum penceresi dardi: bot o coini o 15 dk'da taramazsa sinyal
+    # kaciyordu; 2 mum pencere ayni fikri koruyup kacagi azaltir.)
     prev_ema9, prev_ema21 = e9[-2], e21[-2]
-    crossed_up = prev_ema9 <= prev_ema21 and ema9 > ema21
-    crossed_down = prev_ema9 >= prev_ema21 and ema9 < ema21
+    prev2_ema9, prev2_ema21 = e9[-3], e21[-3]
+    crossed_up = ((prev_ema9 <= prev_ema21 and ema9 > ema21)
+                  or (prev2_ema9 <= prev2_ema21 and prev_ema9 > prev_ema21))
+    crossed_down = ((prev_ema9 >= prev_ema21 and ema9 < ema21)
+                    or (prev2_ema9 >= prev2_ema21 and prev_ema9 < prev_ema21))
 
     signal = "BEKLE"
     reason = ""
@@ -846,7 +851,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     for inst_id in open_ids:
         try:
             ticker = fetch_ticker(inst_id)
-            candles = fetch_candles(inst_id, limit=3, bar="1m")
+            candles = fetch_candles(inst_id, limit=20, bar="1m")
             # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
             # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
             opened_ms = min(int(p.get("opened_at_ms", 0))
