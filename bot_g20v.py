@@ -1,0 +1,1072 @@
+#!/usr/bin/env python3
+"""EVİN G20V — OKX paper-trading botu (sanal / paper only)
+================================================================
+- Gercek para YOK, API key YOK, gercek emir YOK.
+- Sadece OKX public API'den market verisi okur, sanal islem acar/kapatir.
+- Sonuclari state_g20v.json dosyasina yazar (canli botun state.json'una
+  DOKUNMAZ — ileri test, canli sistemden ayri kosar).
+
+Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
+- 1H kırılım: kapanış, önceki 20 mumun en yükseğini kırarsa LONG,
+  en düşüğünü kırarsa SHORT.
+- 4H trend onayı: 4H EMA9/EMA21 yönü sinyal yönüyle aynı olmalı.
+- Hacim onayı: kırılım mumu hacmi >= son 20 mumun ortalama hacminin 1,5 katı.
+- 4H ADX(14) >= 25 olmalı.
+- Günlük kapılar (BTC 1D, son tamamlanmış günden — ileriye bakma yok):
+  ADX(14) >= 20 VE ATR(14) > önceki 20 günün ATR ortancası.
+  Kapı kapalıysa hiç yeni işlem açılmaz; açık pozisyonlar yönetilmeye
+  devam eder. Kapı değeri tanımsızsa (ısınma) açık sayılır.
+- Stop: ATR(14) x 1,5 mesafe; hedef: stop mesafesinin 2 katı.
+- Max tutma 48 saat; 4H trend dönerse pozisyon kapanır.
+- Risk: işlem başına %1, kaldıraç 10x, max 10 açık pozisyon,
+  işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
+- Günlük zarar limiti YOK.
+
+Backtest sonuçları (10 coin, 90'ar gün, slippage yok):
+  P1 ayı 2026-09-11→12-10: +$4.391 | P2 boğa 2026-06-02→08-30: -$1.026
+  P3 ayı 2026-01-01→03-31: +$5.313 | OOS yavaş ayı 2025-09→11: -$368
+  4 pencere toplamı +$8.310. 4 pencerenin 2'sinde negatif — strateji
+  sağlam değil, ileri test (paper) kararı Patron'un.
+
+Canli bot.py'den farklar (bilincli, backtest sadakati icin):
+- EMA kesişimi + momentum sinyali YOK; sinyal 1H kırılımdır.
+- BTC 5m trend, MTF 15m/1h, order book, funding, OI filtreleri YOK
+  (backtestte yoktular; eklenirse backtest sonucu gecersiz olur).
+- SL/TP sabit % değil, ATR bazlıdır. Max tutma 120 dk değil 48 saattir.
+- Sinyal dönüşüyle kapanış YOK; yerine 4H trend dönüşüyle kapanış var.
+- Evren: backtest 10 coinle yapıldı, bu bot canlı bot gibi tüm likit
+  USDT-SWAP evrenini tarar (Patron'un isteği: bütün coinler). Bu,
+  ileri testin backtestten farklı bir evrende koştuğu anlamına gelir —
+  sonuçlar birebir karşılaştırılamaz.
+- SL/TP takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
+  zaten 1m uçlarını kapsadığı için backtestteki 1H kontrolüyle aynı
+  uçları yakalar; sadece daha erken tepki verir.
+- Döngü başına en fazla 2 yeni işlem (canlı botla aynı güvenlik).
+
+Calistirma:
+    python3 bot_g20v.py --once --scan-batches 1 --state /tmp/state_g20v_test.json
+    python3 bot_g20v.py                            # 7/24 dongu (30 sn aralikla)
+Durdurma: Ctrl+C
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+
+BASE_URL = "https://www.okx.com"
+TIMEOUT = 10
+
+# --- Sabitler ---------------------------------------------------------
+START_BALANCE = 10_000.0
+RISK_PER_TRADE = 0.01          # %1
+MAX_LEVERAGE = 10
+LEVERAGE = 10
+DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
+MAX_OPEN_POSITIONS = 10
+MAX_HOLD_MINUTES = 48 * 60     # 48 saat (backtest: HOLD_BARS=48 x 1H)
+FEE_RATE_ROUNDTRIP = 0.001     # %0,10
+
+BAR = "1H"                     # sinyal zaman dilimi (backtest9: 1H)
+BAR_4H = "4H"                  # trend + ADX zaman dilimi
+CANDLE_LIMIT = 100
+
+# --- G20V strateji sabitleri (backtest9.py ile ayni) ---
+BREAKOUT_N = 20                # kırılım penceresi (mum)
+ATR_N = 14
+ATR_MULT = 1.5                 # stop mesafesi = ATR x 1,5
+TP_MULT = 2.0                  # hedef mesafesi = stop mesafesinin 2 kati
+ADX_MIN = 25.0                 # 4H ADX(14) >= 25
+VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
+WARMUP_BARS = 40               # sinyal icin en az mum sayisi
+GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
+VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
+STATE_FILENAME = "state_g20v.json"
+
+# Evren / tarama
+TRADABLE_MIN_VOL_USDT_24H = 1_000_000.0
+NEW_LISTING_DAYS = 7
+BATCH_SIZE = 20
+LOOP_INTERVAL = 30             # saniye
+UNIVERSE_REFRESH_MINUTES = 60
+
+
+# Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
+# Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
+# Cekirdek coinler (hacim siralamasinda zaten en ustteler; testte
+# ilk grupta olduklarini garanti etmek icin ayrica tutulur)
+CORE_SYMBOLS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE",
+                "ADA", "AVAX", "LINK", "LTC", "DOT", "NEAR"]
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def log(msg: str) -> None:
+    print(f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] {msg}", flush=True)
+
+
+# --- OKX public API ----------------------------------------------------
+def okx_get(path: str, params: dict | None = None) -> dict:
+    """OKX public GET. API key gerekmez. Hata olursa exception firlatir."""
+    url = BASE_URL + path
+    r = requests.get(url, params=params or {}, timeout=TIMEOUT)
+    r.raise_for_status()
+    data = r.json()
+    if data.get("code") != "0":
+        raise RuntimeError(f"OKX hatasi {path}: {data.get('msg')} (code={data.get('code')})")
+    return data
+
+
+def fetch_universe() -> list[dict]:
+    """
+    Tum USDT-SWAP sembollerini cek, 24s USDT hacmine gore sirala.
+    USDT hacim vekili: last * volCcy24h
+    (OKX'te volCcy24h baz varlik cinsindendir; last ile carpinca
+    USDT karsiligi cikar. Bu, SATS/PEPE gibi dusuk fiyatli coinlerde
+    ham volCcy ile siralamanin yarattigi yanlisligi duzeltir.)
+    """
+    inst = okx_get("/api/v5/public/instruments", {"instType": "SWAP"})["data"]
+    inst_by_id = {x["instId"]: x for x in inst}
+    tickers = okx_get("/api/v5/market/tickers", {"instType": "SWAP"})["data"]
+
+    now_ms = int(time.time() * 1000)
+    coins: list[dict] = []
+    for t in tickers:
+        inst_id = t.get("instId", "")
+        if not inst_id.endswith("-USDT-SWAP"):
+            continue
+        symbol = inst_id.replace("-USDT-SWAP", "")
+        try:
+            last = float(t.get("last") or 0)
+            vol_ccy = float(t.get("volCcy24h") or 0)
+        except (TypeError, ValueError):
+            continue
+        if last <= 0:
+            continue
+        vol_usdt = last * vol_ccy
+        info = inst_by_id.get(inst_id, {})
+        state = info.get("state", "")
+        list_time = info.get("listTime")
+        age_days: float | None = None
+        newly_listed = False
+        if list_time:
+            try:
+                age_days = (now_ms - int(list_time)) / 86_400_000
+                newly_listed = age_days < NEW_LISTING_DAYS
+            except (TypeError, ValueError):
+                age_days = None
+        liquid = (
+            state == "live"
+            and vol_usdt >= TRADABLE_MIN_VOL_USDT_24H
+            and not newly_listed
+        )
+        coins.append({
+            "symbol": symbol,
+            "instId": inst_id,
+            "price": last,
+            "vol_usdt_24h": round(vol_usdt, 2),
+            "state": state,
+            "age_days": round(age_days, 1) if age_days is not None else None,
+            "newly_listed": newly_listed,
+            "liquid": liquid,
+        })
+    coins.sort(key=lambda c: c["vol_usdt_24h"], reverse=True)
+    return coins
+
+
+
+def fetch_ticker(inst_id: str) -> dict:
+    """Guncel ticker fiyatini ve 24s verisini al."""
+    data = okx_get("/api/v5/market/ticker", {"instId": inst_id})["data"]
+    if not data:
+        raise RuntimeError(f"Ticker verisi bos: {inst_id}")
+    item = data[0]
+    last = float(item.get("last") or 0)
+    if last <= 0:
+        raise RuntimeError(f"Gecersiz ticker fiyati: {inst_id}")
+    return {"last": last, "bid": float(item.get("bidPx") or 0),
+            "ask": float(item.get("askPx") or 0)}
+
+def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> list[dict]:
+    """Mumlar. OKX en yeniden eskiye doner; biz eskiye gore siralariz.
+    bar: 5m / 15m / 1h gibi (15m ve 1h trend modulleri icin de kullanilir)."""
+    data = okx_get("/api/v5/market/candles",
+                   {"instId": inst_id, "bar": bar, "limit": str(limit)})["data"]
+    candles = []
+    for row in data:
+        # [ts, open, high, low, close, vol, volCcy, volCcyQuote, confirm]
+        # confirm: "1" = kapanmis mum, "0" = henuz kapanmamis (canli) mum
+        candles.append({
+            "ts": int(row[0]),
+            "open": float(row[1]),
+            "high": float(row[2]),
+            "low": float(row[3]),
+            "close": float(row[4]),
+            "vol": float(row[5]),
+            "confirm": (row[8] == "1") if len(row) > 8 else True,
+        })
+    candles.sort(key=lambda c: c["ts"])
+    return candles
+
+
+# --- Ek modül verileri (BEKLİYOR 6 modül için, public API, key yok) ---
+# Her fonksiyon hata verirse None doner; o sembol icin ilgili modul
+# BEKLIYOR kalir (sahte oy yok). Alim-satim mantigina hic dokunmazlar,
+# sadece paneldeki 6 modul icin gercek veri saglarlar.
+# --- Indikatorler -------------------------------------------------------
+def atr_series(highs: list[float], lows: list[float], closes: list[float],
+                 n: int = ATR_N) -> list[float]:
+    """Wilder ATR (backtest9.py ile ayni)."""
+    tr = [highs[0] - lows[0]]
+    for i in range(1, len(closes)):
+        tr.append(max(highs[i] - lows[i],
+                      abs(highs[i] - closes[i - 1]),
+                      abs(lows[i] - closes[i - 1])))
+    atr = [tr[0]]
+    for i in range(1, len(tr)):
+        atr.append((atr[-1] * (n - 1) + tr[i]) / n)
+    return atr
+
+
+def adx_series(highs: list[float], lows: list[float], closes: list[float],
+               n: int = ATR_N) -> list[float | None]:
+    """Wilder ADX(14) (backtest9.py ile ayni). Ilk 2n-2 mumda None."""
+    tr = [highs[0] - lows[0]]
+    pdm = [0.0]
+    mdm = [0.0]
+    for i in range(1, len(closes)):
+        tr.append(max(highs[i] - lows[i],
+                      abs(highs[i] - closes[i - 1]),
+                      abs(lows[i] - closes[i - 1])))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        pdm.append(up if up > dn and up > 0 else 0.0)
+        mdm.append(dn if dn > up and dn > 0 else 0.0)
+
+    def wilder(vals):
+        o = [None] * len(vals)
+        if len(vals) < n:
+            return o
+        s = sum(vals[:n])
+        o[n - 1] = s
+        for i in range(n, len(vals)):
+            s = s - s / n + vals[i]
+            o[i] = s
+        return o
+
+    str_ = wilder(tr)
+    sp = wilder(pdm)
+    sm = wilder(mdm)
+    dx = [None] * len(closes)
+    for i in range(len(closes)):
+        if str_[i] is not None and str_[i] > 0:
+            pdi = 100 * sp[i] / str_[i]
+            mdi = 100 * sm[i] / str_[i]
+            dx[i] = 100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) > 0 else 0.0
+    adx = [None] * len(closes)
+    if len(closes) >= 2 * n - 1:
+        first = sum(dx[n - 1:2 * n - 1]) / n
+        adx[2 * n - 2] = first
+        for i in range(2 * n - 1, len(closes)):
+            adx[i] = (adx[i - 1] * (n - 1) + dx[i]) / n
+    return adx
+
+
+def fetch_daily_gates() -> dict:
+    """BTC 1D kapilari: ADX(14) ve ATR(14) + onceki 20 gunun ATR ortancasi.
+    Son tamamlanmis gunluk mumdan hesaplanir (ileriye bakma yok).
+    Doner: {adx, atr, atr_median, adx_open, vol_open, open, updated_at}.
+    Kapı degeri tanimsizsa (isinma) o kapı acik sayilir (backtestle ayni)."""
+    import bisect
+    import statistics
+    candles = fetch_candles("BTC-USDT-SWAP", limit=100, bar="1D")
+    if candles and not candles[-1].get("confirm", True):
+        candles = candles[:-1]
+    if len(candles) < 40:
+        return {"adx": None, "atr": None, "atr_median": None,
+                "adx_open": True, "vol_open": True, "open": True,
+                "updated_at": now_iso(), "reason": "yetersiz 1D mum"}
+    highs = [c["high"] for c in candles]
+    lows = [c["low"] for c in candles]
+    closes = [c["close"] for c in candles]
+    adx = adx_series(highs, lows, closes)
+    atr = atr_series(highs, lows, closes)
+    adx_v = adx[-1]
+    atr_v = atr[-1]
+    prev = [a for a in atr[-21:-1] if a is not None]
+    median_v = statistics.median(prev) if len(prev) >= 20 else None
+    adx_open = True if adx_v is None else adx_v >= GATE_ADX_MIN
+    vol_open = True if (atr_v is None or median_v is None) else atr_v > median_v
+    return {
+        "adx": round(adx_v, 2) if adx_v is not None else None,
+        "atr": round(atr_v, 2) if atr_v is not None else None,
+        "atr_median": round(median_v, 2) if median_v is not None else None,
+        "adx_open": adx_open,
+        "vol_open": vol_open,
+        "open": bool(adx_open and vol_open),
+        "updated_at": now_iso(),
+        "reason": ("kapilar acik" if (adx_open and vol_open)
+                   else ("ADX kapisi kapali" if not adx_open
+                         else "volatilite kapisi kapali")),
+    }
+
+
+def ema(values: list[float], period: int) -> list[float]:
+    if not values:
+        return []
+    k = 2 / (period + 1)
+    out = [values[0]]
+    for v in values[1:]:
+        out.append(v * k + out[-1] * (1 - k))
+    return out
+
+
+def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
+    """G20V sinyal analizi (backtest9.py simulate() ile ayni mantik).
+    1H kapanis kirilimi + 4H trend + hacim + 4H ADX.
+    Kapanmamis son mum kullanilmaz. Yeterli mum yoksa None.
+    4H trend/ADX icin son kapanmis 4H mumu alinir (1H sinyal mumunun
+    kapandigi saate kadar tamamlanmis olan)."""
+    if candles and not candles[-1].get("confirm", True):
+        candles = candles[:-1]
+    if candles_4h and not candles_4h[-1].get("confirm", True):
+        candles_4h = candles_4h[:-1]
+    if len(candles) < WARMUP_BARS or len(candles_4h) < 30:
+        return None
+    closes = [c["close"] for c in candles]
+    highs = [c["high"] for c in candles]
+    lows = [c["low"] for c in candles]
+    vols = [c["vol"] for c in candles]
+    last = closes[-1]
+
+    # Kirilim: onceki 20 mumun en yuksegi / en dusugu
+    hi = max(highs[-BREAKOUT_N - 1:-1])
+    lo = min(lows[-BREAKOUT_N - 1:-1])
+    breakout = "LONG" if last > hi else ("SHORT" if last < lo else "BEKLE")
+
+    # 4H trend + ADX (son kapanmis 4H mumu)
+    c4c = [c["close"] for c in candles_4h]
+    c4h = [c["high"] for c in candles_4h]
+    c4l = [c["low"] for c in candles_4h]
+    e9_4 = ema(c4c, 9)
+    e21_4 = ema(c4c, 21)
+    trend_4h = "YUKARI" if e9_4[-1] > e21_4[-1] else "ASAGI"
+    adx_4 = adx_series(c4h, c4l, c4c)
+    adx_v = adx_4[-1]
+
+    # Hacim onayi: kirilim mumu hacmi >= son 20 mumun ortalamasinin 1,5 kati
+    avg_vol = sum(vols[-21:-1]) / 20
+    vol_ratio = (vols[-1] / avg_vol) if avg_vol > 0 else 0.0
+
+    # ATR stop mesafesi (1H)
+    atr = atr_series(highs, lows, closes)
+    atr_v = atr[-1]
+    sl_dist = atr_v * ATR_MULT if atr_v else 0.0
+
+    signal = "BEKLE"
+    reason = ""
+    if breakout == "BEKLE":
+        reason = f"kirlim yok (son kapanis {last:.4g}, 20 mum araligi {lo:.4g}-{hi:.4g})"
+    elif breakout == "LONG" and trend_4h != "YUKARI":
+        reason = "yukari kirlim ama 4H trend ASAGI"
+    elif breakout == "SHORT" and trend_4h != "ASAGI":
+        reason = "asagi kirlim ama 4H trend YUKARI"
+    elif adx_v is None or adx_v < ADX_MIN:
+        reason = f"4H ADX dusuk ({adx_v if adx_v is not None else 'tanimsiz'} < {ADX_MIN:.0f})"
+    elif vol_ratio < VOL_MULT:
+        reason = f"hacim onayi yok (x{vol_ratio:.2f} < {VOL_MULT}x)"
+    elif sl_dist <= 0:
+        reason = "ATR tanimsiz"
+    else:
+        signal = breakout
+        reason = (f"{breakout} kirlim {last:.4g} > {hi:.4g} / < {lo:.4g}, "
+                  f"4H trend {trend_4h}, ADX {adx_v:.1f}, hacim x{vol_ratio:.2f}, "
+                  f"ATR x{ATR_MULT} stop")
+    direction = "YUKARI" if trend_4h == "YUKARI" else "ASAGI"
+    return {
+        "price": last,
+        "breakout_high": hi,
+        "breakout_low": lo,
+        "trend_4h": trend_4h,
+        "adx_4h": round(adx_v, 2) if adx_v is not None else None,
+        "atr": round(atr_v, 6) if atr_v else None,
+        "sl_dist": round(sl_dist, 8) if sl_dist else None,
+        "volume_ratio": round(vol_ratio, 4),
+        "direction": direction,
+        "signal": signal,
+        "reason": reason,
+        "candle_ts": candles[-1]["ts"],
+    }
+
+
+# --- State ---------------------------------------------------------------
+def default_state() -> dict:
+    today = datetime.now(timezone.utc).date().isoformat()
+    return {
+        "version": "v2",
+        "mode": "paper",
+        "exchange": "OKX",
+        "market_type": "USDT perpetual (SWAP)",
+        "timeframe": BAR,
+        "strategy": "G20V: 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 + ATR x1,5 stop + TP 2x stop, 48s max tutma; BTC 1D ADX>=20 + ATR ortanca kapilari. Backtest 4 pencere toplami +$8.310 (2 pencerede negatif) — ileri test, canli sistemden ayri.",
+        "updated_at": now_iso(),
+        "balance": START_BALANCE,
+        "equity": START_BALANCE,
+        "total_pnl": 0.0,
+        "total_pnl_pct": 0.0,
+        "win_rate": 0.0,
+        "total_trades": 0,
+        "winning_trades": 0,
+        "losing_trades": 0,
+        "long_trades": 0,
+        "short_trades": 0,
+        "both_directions_pct": 0.0,
+        "trades_per_hour": 0,
+        "avg_hold_seconds": 0,
+        "daily_date": today,
+        "daily_start_equity": START_BALANCE,
+        "daily_pnl": 0.0,
+        "daily_loss_limit_hit": False,
+        "open_positions": [],
+        "recent_trades": [],
+        # Omurluk sayac: recent_trades 50 ile sinirli oldugu icin
+        # toplam islem / kazanma orani pencereden dusen islemleri
+        # kaybediyordu. lifetime hic sifirlanmaz ve liste kesilmesinden
+        # etkilenmez; realized_pnl tum kapanan islemlerin toplami.
+        "lifetime": {
+            "total_trades": 0,
+            "winning_trades": 0,
+            "losing_trades": 0,
+            "long_trades": 0,
+            "short_trades": 0,
+            "realized_pnl": 0.0,
+        },
+        "signals": {},
+        # Kapanis yoneticisi (close_position modulu): her tur calisir,
+        # kontrol edilen pozisyon sayisi + kapanis nedenleri gercek veridir.
+        "close_manager": {"checked": 0, "closed": 0, "reasons": {}, "updated_at": None},
+        "market": [],
+        "universe": {
+            "total": 0,
+            "live_usdt_swap": 0,
+            "tradable": 0,
+            "watchlist": 0,
+            "tradable_min_vol_usdt_24h": TRADABLE_MIN_VOL_USDT_24H,
+            "new_listing_days": NEW_LISTING_DAYS,
+            "batch_size": BATCH_SIZE,
+            "batch_index": 0,
+            "total_batches": 0,
+            "scanned_coins": 0,
+            "scanned_this_cycle": [],
+            "last_refresh": None,
+            "last_full_sweep_at": None,
+            "full_sweep_minutes_est": 0.0,
+        },
+        "risk": {
+            "start_balance": START_BALANCE,
+            "risk_per_trade_pct": RISK_PER_TRADE * 100,
+            "max_leverage": MAX_LEVERAGE,
+            "leverage": LEVERAGE,
+            "stop_loss": "ATR x1,5 (degisken, sabit % degil)",
+            "take_profit": "stop mesafesinin 2 kati",
+            "breakout_bars": BREAKOUT_N,
+            "adx_min_4h": ADX_MIN,
+            "volume_mult": VOL_MULT,
+            "gate_adx_min_1d": GATE_ADX_MIN,
+            "vol_gate_median_days": VOL_GATE_MEDIAN_DAYS,
+            "daily_max_loss_pct": DAILY_MAX_LOSS_PCT * 100,
+            "max_open_positions": MAX_OPEN_POSITIONS,
+            "max_hold_minutes": MAX_HOLD_MINUTES,
+            "fee_roundtrip_pct": FEE_RATE_ROUNDTRIP * 100,
+        },
+        "feed": [],
+    }
+
+
+def load_state(path: Path) -> dict:
+    if path.exists():
+        try:
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+            had_lifetime = isinstance(st.get("lifetime"), dict)
+            # eski state ile uyumluluk: eksik alanlari tamamla
+            base = default_state()
+            for k, v in base.items():
+                st.setdefault(k, v)
+            st.setdefault("universe", base["universe"])
+            if not isinstance(st.get("universe"), dict):
+                st["universe"] = {}
+            for k, v in base["universe"].items():
+                st["universe"].setdefault(k, v)
+            if not isinstance(st.get("lifetime"), dict):
+                st["lifetime"] = {}
+            for k, v in base["lifetime"].items():
+                st["lifetime"].setdefault(k, v)
+            for key, default in (("open_positions", []), ("recent_trades", []),
+                                 ("signals", {}), ("market", []), ("feed", [])):
+                if not isinstance(st.get(key), type(default)):
+                    st[key] = default.copy()
+            if not isinstance(st.get("risk"), dict):
+                st["risk"] = {}
+            if not had_lifetime:
+                # Ilk yukseltme: mevcut state'ten tohumla. O anki
+                # total/winning/losing degerleri 50'lik pencereden
+                # gelir; pencereden dusmus eski islemlerin
+                # kazanma/kaybetme sayisi bilinmiyor, uydurulmuyor.
+                # realized_pnl bakiyeden turetilir (tum gecmisi kapsar).
+                st["lifetime"] = {
+                    "total_trades": int(st.get("total_trades") or 0),
+                    "winning_trades": int(st.get("winning_trades") or 0),
+                    "losing_trades": int(st.get("losing_trades") or 0),
+                    "long_trades": int(st.get("long_trades") or 0),
+                    "short_trades": int(st.get("short_trades") or 0),
+                    "realized_pnl": round(float(st.get("balance") or START_BALANCE) - START_BALANCE, 2),
+                }
+                log(f"lifetime sayaci tohumlandi: {st['lifetime']} "
+                    "(50'lik pencereden; dusmus islemler bilinmiyor)")
+            # risk / strateji ayarlari koddan gelir; eski state.json'daki
+            # bayat degerler korunmaz, her acilista guncel sabitlerle ezilir.
+            st["risk"] = base["risk"]
+            st["strategy"] = base["strategy"]
+            st["timeframe"] = base["timeframe"]
+            return st
+        except Exception as e:  # noqa: BLE001
+            log(f"state_g20v.json okunamadi ({e}), sifirdan baslaniyor.")
+    return default_state()
+
+
+def save_state(path: Path, state: dict) -> None:
+    state["updated_at"] = now_iso()
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def recalc_stats(state: dict) -> None:
+    """Kapanan islemlerden istatistikleri yeniden hesapla.
+    Toplam islem / kazanma orani OMURLUK sayactan gelir; recent_trades
+    50 ile sinirli oldugu icin pencereden hesaplansaydi eski islemler
+    kaybolurdu. trades_per_hour ve avg_hold_seconds pencere bazlidir,
+    recent_trades'ten hesaplanmaya devam eder."""
+    trades = state.get("recent_trades", [])
+    lt = state.get("lifetime")
+    if isinstance(lt, dict) and lt.get("total_trades"):
+        total = int(lt.get("total_trades") or 0)
+        wins = int(lt.get("winning_trades") or 0)
+        losses = int(lt.get("losing_trades") or 0)
+        longs = int(lt.get("long_trades") or 0)
+        shorts = int(lt.get("short_trades") or 0)
+    else:
+        # lifetime yoksa (eski test state'leri) eski davranis: pencereden
+        total = len(trades)
+        wins = sum(1 for t in trades if t.get("pnl", 0) > 0)
+        losses = sum(1 for t in trades if t.get("pnl", 0) <= 0 and t.get("pnl") is not None)
+        longs = sum(1 for t in trades if t.get("direction") == "LONG")
+        shorts = sum(1 for t in trades if t.get("direction") == "SHORT")
+    state["total_trades"] = total
+    state["winning_trades"] = wins
+    state["losing_trades"] = losses
+    state["long_trades"] = longs
+    state["short_trades"] = shorts
+    state["win_rate"] = round(wins / total * 100, 2) if total else 0.0
+    if total:
+        state["both_directions_pct"] = round(
+            (1 - abs(longs - shorts) / total) * 100, 2)
+    else:
+        state["both_directions_pct"] = 0.0
+    # son 1 saatteki islem
+    now_ms = int(time.time() * 1000)
+    state["trades_per_hour"] = sum(
+        1 for t in trades
+        if t.get("closed_at_ms") and now_ms - t["closed_at_ms"] <= 3_600_000)
+    holds = [t.get("hold_seconds", 0) for t in trades if t.get("hold_seconds")]
+    state["avg_hold_seconds"] = round(sum(holds) / len(holds)) if holds else 0
+    # toplam PnL = bakiye - baslangic + acik pozisyon gerceklesmemis PnL
+    unreal = sum(p.get("unrealized_pnl", 0.0) for p in state.get("open_positions", []))
+    state["equity"] = round(state["balance"] + unreal, 2)
+    state["total_pnl"] = round(state["equity"] - START_BALANCE, 2)
+    state["total_pnl_pct"] = round(state["total_pnl"] / START_BALANCE * 100, 2) if START_BALANCE else 0.0
+
+
+def check_daily_reset(state: dict) -> None:
+    today = datetime.now(timezone.utc).date().isoformat()
+    if state.get("daily_date") != today:
+        state["daily_date"] = today
+        state["daily_start_equity"] = state.get("equity", START_BALANCE)
+        state["daily_pnl"] = 0.0
+        state["daily_loss_limit_hit"] = False
+        log(f"Yeni gun ({today}); gunluk baslangic equity: {state['daily_start_equity']}")
+
+
+# --- Pozisyon yonetimi ----------------------------------------------------
+def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict | None:
+    equity = state.get("equity", START_BALANCE)
+    entry = signal["price"]
+    sl_dist = signal.get("sl_dist") or 0.0
+    if sl_dist <= 0 or entry <= 0:
+        log(f"  {symbol}: ATR stop mesafesi yok, islem acilmadi.")
+        return None
+    risk_amount = equity * RISK_PER_TRADE
+    # SL zarari + tahmini gidis-donus komisyonu risk butcesini asmamali.
+    # Backtest: notional = risk / (sl_dist/entry); burada komisyon da
+    # eklenir (muhafazakar, kucuk fark).
+    effective_risk_pct = sl_dist / entry + FEE_RATE_ROUNDTRIP
+    notional = risk_amount / effective_risk_pct
+    margin = notional / LEVERAGE
+    # toplam marjin kullanimi equity'yi gecmesin.
+    # Bu ayarlarla (risk %1, SL %1, 10x) bir pozisyon $1.000 marjin ister;
+    # pratikte en fazla 10 pozisyon acilir, fazlasi marjin yetmedigi icin acilmaz.
+    used_margin = sum(p.get("margin", 0) for p in state["open_positions"])
+    if used_margin + margin > equity * 1.00:
+        log(f"  {symbol}: marjin limiti dolu, islem acilmadi.")
+        return None
+    direction = signal["signal"]  # LONG / SHORT
+    if direction == "LONG":
+        sl = entry - sl_dist
+        tp = entry + TP_MULT * sl_dist
+    else:
+        sl = entry + sl_dist
+        tp = entry - TP_MULT * sl_dist
+    qty = notional / entry
+    pos = {
+        "symbol": symbol,
+        "instId": inst_id,
+        "direction": direction,
+        "entry": round(entry, 8),
+        "qty": round(qty, 6),
+        "notional": round(notional, 2),
+        "margin": round(margin, 2),
+        "leverage": LEVERAGE,
+        "stop_loss": round(sl, 8),
+        "take_profit": round(tp, 8),
+        "opened_at": now_iso(),
+        "opened_at_ms": int(time.time() * 1000),
+        "current_price": round(entry, 8),
+        "unrealized_pnl": 0.0,
+        "unrealized_pnl_pct": 0.0,
+    }
+    state["open_positions"].append(pos)
+    log(f"  ACILDI {symbol} {direction} giris={entry} qty={qty:.4f} "
+        f"notional=${notional:,.0f} marjin=${margin:,.0f} SL={sl:.4g} TP={tp:.4g}")
+    return pos
+
+
+def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> dict:
+    entry = pos["entry"]
+    direction_mult = 1 if pos["direction"] == "LONG" else -1
+    gross = (exit_price - entry) / entry * direction_mult * pos["notional"]
+    fee = pos["notional"] * FEE_RATE_ROUNDTRIP
+    pnl = gross - fee
+    state["balance"] = round(state["balance"] + pnl, 2)
+    hold_s = int((time.time() * 1000 - pos["opened_at_ms"]) / 1000)
+    trade = {
+        "symbol": pos["symbol"],
+        "direction": pos["direction"],
+        "entry": entry,
+        "exit": round(exit_price, 8),
+        "qty": pos["qty"],
+        "notional": pos["notional"],
+        "leverage": pos["leverage"],
+        "pnl": round(pnl, 2),
+        "pnl_pct": round(pnl / pos["margin"] * 100, 2) if pos["margin"] else 0.0,
+        "reason": reason,
+        "opened_at": pos["opened_at"],
+        "closed_at": now_iso(),
+        "closed_at_ms": int(time.time() * 1000),
+        "hold_seconds": hold_s,
+    }
+    state["recent_trades"].insert(0, trade)
+    state["recent_trades"] = state["recent_trades"][:50]
+    # omurluk sayac: liste kesilmesinden etkilenmez, hic sifirlanmaz
+    lt = state.setdefault("lifetime", {
+        "total_trades": 0, "winning_trades": 0, "losing_trades": 0,
+        "long_trades": 0, "short_trades": 0, "realized_pnl": 0.0,
+    })
+    lt["total_trades"] = int(lt.get("total_trades") or 0) + 1
+    if pnl > 0:
+        lt["winning_trades"] = int(lt.get("winning_trades") or 0) + 1
+    else:
+        lt["losing_trades"] = int(lt.get("losing_trades") or 0) + 1
+    if pos["direction"] == "LONG":
+        lt["long_trades"] = int(lt.get("long_trades") or 0) + 1
+    else:
+        lt["short_trades"] = int(lt.get("short_trades") or 0) + 1
+    lt["realized_pnl"] = round(float(lt.get("realized_pnl") or 0.0) + pnl, 2)
+    state["open_positions"] = [p for p in state["open_positions"] if p is not pos]
+    # gunluk PnL (gerceklesen)
+    if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
+        state["daily_pnl"] = round(state.get("daily_pnl", 0.0) + pnl, 2)
+    log(f"  KAPANDI {pos['symbol']} {pos['direction']} cikis={exit_price} "
+        f"PnL=${pnl:,.2f} ({reason}, {hold_s}s)")
+    return trade
+
+
+def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
+                          trend4h_by_inst: dict[str, str] | None = None) -> None:
+    """Acik pozisyonlari SL/TP, 4H trend donusu ve max sure ile kontrol et.
+    (Backtest: trend donusu kapanisi var, sinyal donusu kapanisi yok.)
+    Kontrol edilen pozisyon sayisi + kapanis nedenleri state['close_manager']
+    alanina yazilir; paneldeki close_position modulu bu gercek veriden
+    beslenir (sahte oy yok)."""
+    checked = 0
+    closed = 0
+    reasons: dict[str, int] = {}
+    for pos in list(state["open_positions"]):
+        info = price_by_inst.get(pos["instId"])
+        if not info:
+            continue
+        checked += 1
+
+        def _close(p, exit_price, reason):
+            nonlocal closed
+            close_position(state, p, exit_price, reason)
+            closed += 1
+            reasons[reason] = reasons.get(reason, 0) + 1
+
+        last = info["last"]
+        high = info["high"]
+        low = info["low"]
+        pos["current_price"] = round(last, 8)
+        mult = 1 if pos["direction"] == "LONG" else -1
+        pos["unrealized_pnl"] = round((last - pos["entry"]) / pos["entry"] * mult * pos["notional"], 2)
+        pos["unrealized_pnl_pct"] = round(pos["unrealized_pnl"] / pos["margin"] * 100, 2) if pos["margin"] else 0.0
+
+        # SL / TP — mumun high/low'u ile kontrol (kapanisi beklemeden)
+        if pos["direction"] == "LONG":
+            if low <= pos["stop_loss"]:
+                _close(pos, pos["stop_loss"], "STOP-LOSS")
+                continue
+            if high >= pos["take_profit"]:
+                _close(pos, pos["take_profit"], "TAKE-PROFIT")
+                continue
+        else:  # SHORT
+            if high >= pos["stop_loss"]:
+                _close(pos, pos["stop_loss"], "STOP-LOSS")
+                continue
+            if low <= pos["take_profit"]:
+                _close(pos, pos["take_profit"], "TAKE-PROFIT")
+                continue
+        # 4H trend donusu: trend pozisyon yonunun tersine donduyse kapat
+        # (backtestteki TREND DONUSU kapanisi; sinyal donusu degil).
+        tr4 = (trend4h_by_inst or {}).get(pos["instId"])
+        if tr4 is not None:
+            if pos["direction"] == "LONG" and tr4 == "ASAGI":
+                _close(pos, last, "TREND DONUSU")
+                continue
+            if pos["direction"] == "SHORT" and tr4 == "YUKARI":
+                _close(pos, last, "TREND DONUSU")
+                continue
+        # Max tutma suresi
+        age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
+        if age_min >= MAX_HOLD_MINUTES:
+            _close(pos, last, "MAX SURE (48s)")
+
+    # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
+    state["close_manager"] = {"checked": checked, "closed": closed,
+                              "reasons": reasons, "updated_at": now_iso()}
+
+
+# --- Ana dongu --------------------------------------------------------------
+def refresh_universe(state: dict) -> list[dict]:
+    coins = fetch_universe()
+    live = [c for c in coins if c["state"] == "live"]
+    tradable = [c for c in coins if c["liquid"]]
+    watchlist = [c for c in coins if not c["liquid"]]
+    u = state["universe"]
+    u["total"] = len(coins)
+    u["live_usdt_swap"] = len(live)
+    u["tradable"] = len(tradable)
+    u["watchlist"] = len(watchlist)
+    u["last_refresh"] = now_iso()
+    n_batches = math.ceil(len(tradable) / max(BATCH_SIZE, 1)) if tradable else 0
+    u["total_batches"] = n_batches
+    if n_batches:
+        u["full_sweep_minutes_est"] = round(n_batches * LOOP_INTERVAL / 60, 1)
+    log(f"Evren yenilendi: {len(coins)} USDT-SWAP ({len(live)} live), "
+        f"likit/isleme uygun: {len(tradable)}, izleme: {len(watchlist)}, "
+        f"grup sayisi: {n_batches}, tam tarama ~{u['full_sweep_minutes_est']} dk")
+    return coins
+
+
+def build_market(state: dict, coins: list[dict]) -> list[dict]:
+    """Panel icin: tum evren + taranmis coinlerin sinyali."""
+    sigs = state.get("signals", {})
+    out = []
+    for c in coins:
+        s = sigs.get(c["symbol"], {})
+        out.append({
+            "symbol": c["symbol"],
+            "instId": c["instId"],
+            "price": s.get("price", c["price"]),
+            "vol_usdt_24h": c["vol_usdt_24h"],
+            "liquid": c["liquid"],
+            "newly_listed": c["newly_listed"],
+            "breakout_high": s.get("breakout_high"),
+            "breakout_low": s.get("breakout_low"),
+            "trend_4h": s.get("trend_4h"),
+            "adx_4h": s.get("adx_4h"),
+            "atr": s.get("atr"),
+            "volume_ratio": s.get("volume_ratio"),
+            "direction": s.get("direction", "-"),
+            "signal": s.get("signal", "IZLEME" if not c["liquid"] else "HENÜZ_TARANMADI"),
+            "scanned_at": s.get("scanned_at"),
+        })
+    return out
+
+
+def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dict]:
+    """Bir dongu: acik pozisyonlari kontrol et + siradaki grup(lar)i tara."""
+    check_daily_reset(state)
+    tradable = [c for c in coins if c["liquid"]]
+
+    # 1) Acik pozisyonlarin fiyatini her kosulda cek; tradable bos olsa da yonet.
+    price_by_inst: dict[str, dict] = {}
+    open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
+    for inst_id in open_ids:
+        try:
+            ticker = fetch_ticker(inst_id)
+            candles = fetch_candles(inst_id, limit=20, bar="1m")
+            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
+            # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
+            opened_ms = min(int(p.get("opened_at_ms", 0))
+                            for p in state["open_positions"] if p["instId"] == inst_id)
+            post_entry = [c for c in candles if c["ts"] >= opened_ms]
+            high = max((c["high"] for c in post_entry), default=ticker["last"])
+            low = min((c["low"] for c in post_entry), default=ticker["last"])
+            price_by_inst[inst_id] = {"last": ticker["last"], "high": high, "low": low}
+            time.sleep(0.10)
+        except Exception as e:  # noqa: BLE001
+            log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
+
+    # Gunluk kapilar (BTC 1D ADX + ATR ortanca): 30 dakikada bir tazele.
+    gates = state.get("gates") or {}
+    try:
+        import datetime as _dt
+        _last = gates.get("updated_at")
+        _age_min = 9999
+        if _last:
+            _age_min = (_dt.datetime.now(_dt.timezone.utc)
+                        - _dt.datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
+        if _age_min > 30 or not gates.get("open") and gates.get("updated_at") is None:
+            gates = fetch_daily_gates()
+            state["gates"] = gates
+            log(f"Kapilar: BTC 1D ADX={gates.get('adx')} ATR={gates.get('atr')} "
+                f"ortanca={gates.get('atr_median')} -> {'ACIK' if gates.get('open') else 'KAPALI'} "
+                f"({gates.get('reason')})")
+    except Exception as e:  # noqa: BLE001
+        log(f"Kapilar alinamadi: {e} (onceki deger kullaniliyor)")
+        gates = state.get("gates") or {"open": True, "reason": "kapi verisi yok, acik sayildi"}
+    gates_open = bool(gates.get("open", True))
+
+    # 2) Siradaki grup(lar)i tara
+    u = state["universe"]
+    total_batches = u.get("total_batches") or math.ceil(len(tradable) / BATCH_SIZE)
+    scanned: list[str] = []
+    scanned_inst: dict[str, str] = {}
+    new_signals = 0
+    for _ in range(max(scan_batches, 1) if total_batches else 0):
+        batch_idx = u.get("batch_index", 0) % total_batches
+        batch = tradable[batch_idx * BATCH_SIZE:(batch_idx + 1) * BATCH_SIZE]
+        log(f"Tarama grubu {batch_idx + 1}/{total_batches} ({len(batch)} coin): "
+            + ", ".join(c["symbol"] for c in batch[:8])
+            + ("..." if len(batch) > 8 else ""))
+        for coin in batch:
+            try:
+                candles = fetch_candles(coin["instId"], bar=BAR)
+                candles_4h = fetch_candles(coin["instId"], bar=BAR_4H)
+                info = analyse(candles, candles_4h)
+                if info is None:
+                    continue
+                last = candles[-1]
+                price_by_inst[coin["instId"]] = {
+                    "last": last["close"], "high": last["high"], "low": last["low"]}
+                state["signals"][coin["symbol"]] = {
+                    **info,
+                    "instId": coin["instId"],
+                    "vol_usdt_24h": coin["vol_usdt_24h"],
+                    "scanned_at": now_iso(),
+                }
+                scanned.append(coin["symbol"])
+                scanned_inst[coin["symbol"]] = coin["instId"]
+                new_signals += 1
+                time.sleep(0.15)
+            except Exception as e:  # noqa: BLE001
+                log(f"  {coin['symbol']} taranamadi: {e}")
+        u["batch_index"] = (batch_idx + 1) % total_batches
+        if u["batch_index"] == 0:
+            u["last_full_sweep_at"] = now_iso()
+    u["scanned_this_cycle"] = scanned
+    u["scanned_coins"] = len(state.get("signals", {}))
+
+    # 3) Acik pozisyonlari yonet (guncel fiyat + 4H trend donusu ile)
+    trend4h_by_inst: dict[str, str] = {}
+    for inst_id in open_ids:
+        try:
+            c4 = fetch_candles(inst_id, limit=40, bar=BAR_4H)
+            if c4 and not c4[-1].get("confirm", True):
+                c4 = c4[:-1]
+            if len(c4) >= 22:
+                c4c = [c["close"] for c in c4]
+                trend4h_by_inst[inst_id] = (
+                    "YUKARI" if ema(c4c, 9)[-1] > ema(c4c, 21)[-1] else "ASAGI")
+        except Exception as e:  # noqa: BLE001
+            log(f"  4H trend alinamadi {inst_id}: {e}")
+    manage_open_positions(state, price_by_inst, trend4h_by_inst)
+
+    # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
+    #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
+    #    olsa durmadan calisir, yeni islem acmaya devam eder.
+    state["daily_loss_limit_hit"] = False
+    gate_blocked = 0
+    if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
+        opened = 0
+        for sym in scanned:
+            if len(state["open_positions"]) >= MAX_OPEN_POSITIONS or opened >= 2:
+                break
+            sig = state["signals"].get(sym, {})
+            if sig.get("signal") not in ("LONG", "SHORT"):
+                continue
+            if any(p["symbol"] == sym for p in state["open_positions"]):
+                continue
+            # Gunluk kapilar — sadece yeni islem acarken. Kapi kapaliysa
+            # sinyal engellenir (filtered / filter_reason ile isaretlenir);
+            # acik pozisyonlar yonetilmeye devam eder.
+            if not gates_open:
+                why = f"KAPI KAPALI: {gates.get('reason')} (BTC 1D ADX={gates.get('adx')}, ATR={gates.get('atr')} / ortanca={gates.get('atr_median')})"
+                sig["filtered"] = True
+                sig["filter_reason"] = why
+                gate_blocked += 1
+                log(f"  {sym} {sig['signal']} engellendi: {why}")
+                continue
+            sig["filtered"] = False
+            sig.pop("filter_reason", None)
+            coin = next((c for c in tradable if c["symbol"] == sym), None)
+            if coin:
+                try:
+                    ticker = fetch_ticker(coin["instId"])
+                    # Spread filtresi: bid/ask mevcutsa %0.20 ustu spread ile girme.
+                    bid, ask = ticker.get("bid", 0), ticker.get("ask", 0)
+                    if bid > 0 and ask > 0:
+                        spread_pct = (ask - bid) / ((ask + bid) / 2) * 100
+                        if spread_pct > 0.20:
+                            sig["filtered"] = True
+                            sig["filter_reason"] = f"Spread cok yuksek (%{spread_pct:.3f})"
+                            log(f"  {sym} filtrelendi: {sig['filter_reason']}")
+                            continue
+                    entry_sig = dict(sig)
+                    entry_sig["price"] = ticker["last"]
+                    if open_position(state, sym, coin["instId"], entry_sig):
+                        opened += 1
+                except Exception as e:  # noqa: BLE001
+                    log(f"  {sym}: guncel giris fiyati alinamadi, islem acilmadi: {e}")
+        if opened == 0:
+            log("  Bu grupta yeni islem sinyali yok (veya zaten acik).")
+    else:
+        log(f"  Max acik pozisyon ({MAX_OPEN_POSITIONS}) dolu.")
+    # Kapi sayaci (gercek sayilar; state_g20v.json'da seffaf tutulur)
+    state["gates_blocked"] = {"gate_blocked": gate_blocked, "updated_at": now_iso()}
+    state["gates"] = gates
+
+    recalc_stats(state)
+    # gunluk PnL: equity bazli (gerceklesen + gerceklesmemis), gun basina gore
+    # (sadece bilgi icin tutulur, limit yok — yeni islem acmayi durdurmaz)
+    daily_start = state.get("daily_start_equity", START_BALANCE)
+    state["daily_pnl"] = round(state.get("equity", START_BALANCE) - daily_start, 2)
+    # feed satiri
+    feed_items = []
+    for sym in scanned[:6]:
+        s = state["signals"].get(sym, {})
+        feed_items.append(f"{sym} {s.get('signal', '-')} @ {s.get('price', 0):.4g} "
+                          f"4H {s.get('trend_4h', '-')} ADX {s.get('adx_4h', '-')}")
+    if state["open_positions"]:
+        feed_items.append(f"ACIK: {len(state['open_positions'])} pozisyon, "
+                          f"PnL ${sum(p.get('unrealized_pnl', 0) for p in state['open_positions']):,.2f}")
+    state["feed"] = feed_items
+    state["market"] = build_market(state, coins)
+    return coins
+
+
+def main() -> int:
+    global BATCH_SIZE
+    ap = argparse.ArgumentParser(description="EVİN — OKX paper bot")
+    ap.add_argument("--state", default=None, help="state.json yolu (varsayilan: script yanindaki state.json)")
+    ap.add_argument("--once", action="store_true", help="Tek dongu yap, cik")
+    ap.add_argument("--scan-batches", type=int, default=1, help="Tek dongude taranacak grup sayisi (varsayilan 1)")
+    ap.add_argument("--interval", type=int, default=LOOP_INTERVAL, help="Dongu arasi saniye (varsayilan 30)")
+    ap.add_argument("--batch-size", type=int, default=BATCH_SIZE, help="Grup basina coin sayisi (varsayilan 20)")
+    args = ap.parse_args()
+
+    if args.batch_size < 1:
+        ap.error("--batch-size en az 1 olmalidir")
+    if args.interval < 1:
+        ap.error("--interval en az 1 saniye olmalidir")
+    if args.scan_batches < 1:
+        ap.error("--scan-batches en az 1 olmalidir")
+    BATCH_SIZE = args.batch_size
+
+    script_dir = Path(__file__).resolve().parent
+    state_path = Path(args.state) if args.state else script_dir / STATE_FILENAME
+
+    log("EVİN G20V baslatiliyor — PAPER ONLY, gercek para yok, API key yok.")
+    log("DİKKAT: state_g20v.json yazar; canli botun state.json'una dokunmaz.")
+    state = load_state(state_path)
+    log(f"Sanal bakiye: ${state['balance']:,.2f} | Acik pozisyon: {len(state['open_positions'])} "
+        f"| Toplam islem: {state.get('total_trades', 0)}")
+
+    try:
+        coins = refresh_universe(state)
+    except Exception as e:  # noqa: BLE001
+        log(f"Evren cekilemedi: {e}")
+        return 1
+    save_state(state_path, state)
+
+    if args.once:
+        try:
+            run_cycle(state, coins, scan_batches=args.scan_batches)
+        except Exception as e:  # noqa: BLE001
+            log(f"Dongu hatasi: {e}")
+            save_state(state_path, state)
+            return 1
+        save_state(state_path, state)
+        log(f"Tek dongu bitti. {STATE_FILENAME} yazildi: {state_path}")
+        log(f"  Taranan: {len(state['universe']['scanned_this_cycle'])} coin, "
+            f"acik: {len(state['open_positions'])}, bakiye: ${state['balance']:,.2f}, "
+            f"equity: ${state['equity']:,.2f}")
+        return 0
+
+    # 7/24 dongu
+    last_refresh = time.time()
+    while True:
+        try:
+            if time.time() - last_refresh > UNIVERSE_REFRESH_MINUTES * 60:
+                coins = refresh_universe(state)
+                last_refresh = time.time()
+            run_cycle(state, coins, scan_batches=1)
+            save_state(state_path, state)
+        except KeyboardInterrupt:
+            log("Durduruluyor (Ctrl+C). state_g20v.json kaydedildi.")
+            save_state(state_path, state)
+            return 0
+        except Exception as e:  # noqa: BLE001
+            log(f"Dongu hatasi (devam ediliyor): {e}")
+            try:
+                save_state(state_path, state)
+            except Exception:  # noqa: BLE001
+                pass
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
