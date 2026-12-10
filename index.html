@@ -279,7 +279,7 @@ tr[data-sym]{cursor:pointer}
   <p class="muted">Tablo 24 saatlik USDT hacmine göre sıralıdır. “HENÜZ_TARANMADI” = likit ama bu turda henüz sırası gelmemiş coin; “İZLEME” = likit değil, işlem açılmaz.</p>
  </div>
 </section>
-<div class="footer">EVİN · PAPER ONLY · Veriler OKX public API'den alınır · state.json her 10 saniyede yenilenir · Bu panel yatırım tavsiyesi değildir.</div>
+<div class="footer">EVİN G20V · PAPER ONLY · Veriler OKX public API'den alınır · state_g20v.json her 10 saniyede yenilenir · Bu panel yatırım tavsiyesi değildir.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -900,13 +900,13 @@ tickClock(); setInterval(tickClock,1000);
 async function load(){
  try{
   const [r]=await Promise.all([
-    fetch('state.json?t='+Date.now(),{cache:'no-store'}),
+    fetch('state_g20v.json?t='+Date.now(),{cache:'no-store'}),
     fetchLiveBtc()
   ]);
   if(!r.ok)throw Error('HTTP '+r.status);
   render(await r.json());
  }catch(e){
-  $('feedLine').textContent='● LIVE FEED • state.json okunamadı: '+e.message+' — Önce botu çalıştırın (python3 bot.py --once) ve bu sayfayı bir sunucudan açın.';
+  $('feedLine').textContent='● LIVE FEED • state_g20v.json okunamadı: '+e.message+' — Önce botu çalıştırın (python3 bot_g20v.py --once) ve bu sayfayı bir sunucudan açın.';
   console.error(e);
  }
 }
