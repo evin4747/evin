@@ -30,8 +30,11 @@ Backtest sonuçları (10 coin, 90'ar gün, slippage yok):
 
 Canli bot.py'den farklar (bilincli, backtest sadakati icin):
 - EMA kesişimi + momentum sinyali YOK; sinyal 1H kırılımdır.
-- BTC 5m trend, MTF 15m/1h, order book, funding, OI filtreleri YOK
+- BTC 5m trend, MTF 15m/1h, order book, funding, OI FILTRELERI YOK
   (backtestte yoktular; eklenirse backtest sonucu gecersiz olur).
+  2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
+  filtre olarak KULLANILMIYOR — sadece 27 modulun gercek veriyle
+  oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - SL/TP sabit % değil, ATR bazlıdır. Max tutma 120 dk değil 48 saattir.
 - Sinyal dönüşüyle kapanış YOK; yerine 4H trend dönüşüyle kapanış var.
 - Evren: backtest 10 coinle yapıldı, bu bot canlı bot gibi tüm likit
@@ -220,10 +223,85 @@ def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> li
     return candles
 
 
-# --- Ek modül verileri (BEKLİYOR 6 modül için, public API, key yok) ---
+# --- Ek modül verileri (trend_15m, orderbook, funding, OI) ---
 # Her fonksiyon hata verirse None doner; o sembol icin ilgili modul
 # BEKLIYOR kalir (sahte oy yok). Alim-satim mantigina hic dokunmazlar,
-# sadece paneldeki 6 modul icin gercek veri saglarlar.
+# sadece paneldeki moduller icin gercek veri saglarlar.
+# trend_1h burada cekilmez: 1H mumlari taramada zaten cekildigi icin
+# analyse() icinde ucretsiz hesaplanir.
+# Cekim sadece o tur taranan batch'teki coinler icin, paralel (8 isci)
+# yapilir — seri cekim tam taramayi 15 dakikanin ustune cikariyordu.
+def fetch_trend(inst_id: str, bar: str) -> str | None:
+    """15m EMA 9/21 yonu: YUKARI / ASAGI / YATAY (kapanmis mumlarla)."""
+    try:
+        candles = fetch_candles(inst_id, limit=40, bar=bar)
+        if candles and not candles[-1].get("confirm", True):
+            candles = candles[:-1]
+        if len(candles) < 30:
+            return None
+        closes = [c["close"] for c in candles]
+        e9, e21 = ema(closes, 9)[-1], ema(closes, 21)[-1]
+        if e9 > e21:
+            return "YUKARI"
+        if e9 < e21:
+            return "ASAGI"
+        return "YATAY"
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_orderbook_imbalance(inst_id: str) -> float | None:
+    """Order book bid/ask dengesizligi: -1.0 (satici agirlikli) .. +1.0 (alici agirlikli)."""
+    try:
+        data = okx_get("/api/v5/market/books", {"instId": inst_id, "sz": "20"})["data"][0]
+        bids = sum(float(b[1]) for b in data.get("bids", []))
+        asks = sum(float(a[1]) for a in data.get("asks", []))
+        total = bids + asks
+        if total <= 0:
+            return None
+        return round((bids - asks) / total, 4)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_funding_rate(inst_id: str) -> float | None:
+    """Funding rate (8 saatlik). Pozitif = long'lar short'lara oder."""
+    try:
+        data = okx_get("/api/v5/public/funding-rate", {"instId": inst_id})["data"][0]
+        return float(data.get("fundingRate"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_open_interest(inst_id: str) -> float | None:
+    """Acik pozisyon (open interest, baz varlik cinsinden)."""
+    try:
+        data = okx_get("/api/v5/public/open-interest", {"instId": inst_id})["data"][0]
+        return float(data.get("oiCcy") or data.get("oi"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fetch_extra(inst_id: str, prev_oi: float | None) -> dict:
+    """Bir coin icin ek modul verisini tek yerden cek (trend_15m,
+    orderbook, funding, open interest + degisimi). Her alt cagri kendi
+    icinde guvenlidir; basarisiz olan alan None kalir."""
+    oi_now = fetch_open_interest(inst_id)
+    oi_change = None
+    if oi_now is not None and prev_oi:
+        try:
+            oi_change = round((oi_now - prev_oi) / prev_oi * 100, 4)
+        except (TypeError, ZeroDivisionError):
+            oi_change = None
+    return {
+        "trend_15m": fetch_trend(inst_id, "15m"),
+        "ob_imbalance": fetch_orderbook_imbalance(inst_id),
+        "funding_rate": fetch_funding_rate(inst_id),
+        "oi": oi_now,
+        "oi_change_pct": oi_change,
+    }
+
+
 # --- Indikatorler -------------------------------------------------------
 def atr_series(highs: list[float], lows: list[float], closes: list[float],
                  n: int = ATR_N) -> list[float]:
@@ -332,6 +410,39 @@ def ema(values: list[float], period: int) -> list[float]:
     return out
 
 
+def rsi_series(closes: list[float], n: int = 14) -> list[float | None]:
+    """Wilder RSI(14). Ilk n mumda None."""
+    out: list[float | None] = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    gains = [max(closes[i] - closes[i - 1], 0.0) for i in range(1, len(closes))]
+    losses = [max(closes[i - 1] - closes[i], 0.0) for i in range(1, len(closes))]
+    avg_g = sum(gains[:n]) / n
+    avg_l = sum(losses[:n]) / n
+    out[n] = 100 - 100 / (1 + avg_g / avg_l) if avg_l > 0 else 100.0
+    for i in range(n + 1, len(closes)):
+        avg_g = (avg_g * (n - 1) + gains[i - 1]) / n
+        avg_l = (avg_l * (n - 1) + losses[i - 1]) / n
+        out[i] = 100 - 100 / (1 + avg_g / avg_l) if avg_l > 0 else 100.0
+    return out
+
+
+def macd_histogram(closes: list[float]) -> list[float | None]:
+    """MACD histogram = MACD cizgisi (EMA12 - EMA26) - sinyal cizgisi (EMA9).
+    Paneldeki macd modulune bu deger yazilir: pozitif = LONG, negatif = SHORT.
+    Ilk 34 mum isinma sayilir (None)."""
+    if len(closes) < 35:
+        return [None] * len(closes)
+    e12 = ema(closes, 12)
+    e26 = ema(closes, 26)
+    macd_line = [a - b for a, b in zip(e12, e26)]
+    sig = ema(macd_line, 9)
+    hist = [m - s for m, s in zip(macd_line, sig)]
+    for i in range(min(34, len(hist))):
+        hist[i] = None
+    return hist
+
+
 def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     """G20V sinyal analizi (backtest9.py simulate() ile ayni mantik).
     1H kapanis kirilimi + 4H trend + hacim + 4H ADX.
@@ -349,6 +460,19 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     lows = [c["low"] for c in candles]
     vols = [c["vol"] for c in candles]
     last = closes[-1]
+
+    # Panel modulleri icin 1H gostergeler (sinyal kararina etkisi YOK —
+    # sadece state'e yazilir; alim-satim karari asagidaki kirilim +
+    # 4H trend + hacim + ADX kurallarindan ibarettir).
+    e9_1h = ema(closes, 9)
+    e21_1h = ema(closes, 21)
+    ema9_v = e9_1h[-1]
+    ema21_v = e21_1h[-1]
+    mom_pct = ((closes[-1] - closes[-2]) / closes[-2] * 100) if closes[-2] else 0.0
+    rsi_v = rsi_series(closes)[-1]
+    macd_v = macd_histogram(closes)[-1]
+    trend_1h_v = ("YUKARI" if ema9_v > ema21_v
+                  else ("ASAGI" if ema9_v < ema21_v else "YATAY"))
 
     # Kirilim: onceki 20 mumun en yuksegi / en dusugu
     hi = max(highs[-BREAKOUT_N - 1:-1])
@@ -396,6 +520,12 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     direction = "YUKARI" if trend_4h == "YUKARI" else "ASAGI"
     return {
         "price": last,
+        "ema9": round(ema9_v, 8),
+        "ema21": round(ema21_v, 8),
+        "momentum_pct": round(mom_pct, 4),
+        "rsi": round(rsi_v, 2) if rsi_v is not None else None,
+        "macd": round(macd_v, 8) if macd_v is not None else None,
+        "trend_1h": trend_1h_v,
         "breakout_high": hi,
         "breakout_low": lo,
         "trend_4h": trend_4h,
@@ -819,6 +949,12 @@ def build_market(state: dict, coins: list[dict]) -> list[dict]:
             "adx_4h": s.get("adx_4h"),
             "atr": s.get("atr"),
             "volume_ratio": s.get("volume_ratio"),
+            "ema9": s.get("ema9"),
+            "ema21": s.get("ema21"),
+            "momentum_pct": s.get("momentum_pct"),
+            "rsi": s.get("rsi"),
+            "macd": s.get("macd"),
+            "trend_1h": s.get("trend_1h"),
             "direction": s.get("direction", "-"),
             "signal": s.get("signal", "IZLEME" if not c["liquid"] else "HENÜZ_TARANMADI"),
             "scanned_at": s.get("scanned_at"),
@@ -875,6 +1011,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     total_batches = u.get("total_batches") or math.ceil(len(tradable) / BATCH_SIZE)
     scanned: list[str] = []
     scanned_inst: dict[str, str] = {}
+    prev_ois: dict[str, float | None] = {}
     new_signals = 0
     for _ in range(max(scan_batches, 1) if total_batches else 0):
         batch_idx = u.get("batch_index", 0) % total_batches
@@ -892,6 +1029,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 last = candles[-1]
                 price_by_inst[coin["instId"]] = {
                     "last": last["close"], "high": last["high"], "low": last["low"]}
+                # OI degisimi icin onceki turun OI degerini sakla (sinyal
+                # ezilmeden once); ek veriler dongu sonunda paralel cekilir.
+                prev_ois[coin["symbol"]] = state["signals"].get(coin["symbol"], {}).get("oi")
                 state["signals"][coin["symbol"]] = {
                     **info,
                     "instId": coin["instId"],
@@ -907,6 +1047,22 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         u["batch_index"] = (batch_idx + 1) % total_batches
         if u["batch_index"] == 0:
             u["last_full_sweep_at"] = now_iso()
+    # --- Ek modul verileri: sadece bu tur taranan coinler, PARALEL ---
+    # Seri cekim tam taramayi 15 dakikanin ustune cikariyordu;
+    # 8 paralel isciyle ayni veri saniyeler icinde cekilir.
+    # Sinyal / SL / TP / pozisyon mantigina dokunulmaz; hata veren
+    # alan None kalir (ilgili modul BEKLIYOR gorunur).
+    if scanned:
+        def _extra(sym: str) -> tuple[str, dict]:
+            try:
+                return sym, fetch_extra(scanned_inst[sym], prev_ois.get(sym))
+            except Exception:  # noqa: BLE001
+                return sym, {}
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for sym, extra in ex.map(_extra, scanned):
+                if extra:
+                    state["signals"].setdefault(sym, {}).update(extra)
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(state.get("signals", {}))
 
