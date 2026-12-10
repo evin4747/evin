@@ -273,26 +273,37 @@ def fetch_funding_rate(inst_id: str) -> float | None:
         return None
 
 
-def fetch_open_interest(inst_id: str) -> float | None:
-    """Acik pozisyon (open interest, baz varlik cinsinden)."""
+def fetch_open_interest_with_change(inst_id: str) -> tuple[float | None, float | None]:
+    """OI ve degisim yuzdesini OKX'in kendi 5m OI gecmisinden ceker
+    (rubik endpoint'i). 15m bu endpoint'te GECERSIZ (hata 51000);
+    gecerli periyotlar: 5m, 1H, 1D. Basarisiz olursa public
+    open-interest'e duser (oi + degisim None)."""
+    symbol = inst_id.replace("-USDT-SWAP", "")
+    try:
+        hist = okx_get(
+            "/api/v5/rubik/stat/contracts/open-interest-volume",
+            {"ccy": symbol, "period": "5m"},
+        )["data"]
+        if len(hist) >= 2:
+            oi_now = float(hist[0][1])
+            oi_prev = float(hist[1][1])
+            oi_change = round((oi_now - oi_prev) / oi_prev * 100, 4) if oi_prev > 0 else None
+            return oi_now, oi_change
+    except Exception:  # noqa: BLE001
+        pass
+
     try:
         data = okx_get("/api/v5/public/open-interest", {"instId": inst_id})["data"][0]
-        return float(data.get("oiCcy") or data.get("oi"))
+        return float(data.get("oiCcy") or data.get("oi")), None
     except Exception:  # noqa: BLE001
-        return None
+        return None, None
 
 
-def fetch_extra(inst_id: str, prev_oi: float | None) -> dict:
+def fetch_extra(inst_id: str) -> dict:
     """Bir coin icin ek modul verisini tek yerden cek (trend_15m,
     orderbook, funding, open interest + degisimi). Her alt cagri kendi
     icinde guvenlidir; basarisiz olan alan None kalir."""
-    oi_now = fetch_open_interest(inst_id)
-    oi_change = None
-    if oi_now is not None and prev_oi:
-        try:
-            oi_change = round((oi_now - prev_oi) / prev_oi * 100, 4)
-        except (TypeError, ZeroDivisionError):
-            oi_change = None
+    oi_now, oi_change = fetch_open_interest_with_change(inst_id)
     return {
         "trend_15m": fetch_trend(inst_id, "15m"),
         "ob_imbalance": fetch_orderbook_imbalance(inst_id),
@@ -1011,7 +1022,6 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     total_batches = u.get("total_batches") or math.ceil(len(tradable) / BATCH_SIZE)
     scanned: list[str] = []
     scanned_inst: dict[str, str] = {}
-    prev_ois: dict[str, float | None] = {}
     new_signals = 0
     for _ in range(max(scan_batches, 1) if total_batches else 0):
         batch_idx = u.get("batch_index", 0) % total_batches
@@ -1026,12 +1036,12 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 info = analyse(candles, candles_4h)
                 if info is None:
                     continue
-                last = candles[-1]
-                price_by_inst[coin["instId"]] = {
-                    "last": last["close"], "high": last["high"], "low": last["low"]}
-                # OI degisimi icin onceki turun OI degerini sakla (sinyal
-                # ezilmeden once); ek veriler dongu sonunda paralel cekilir.
-                prev_ois[coin["symbol"]] = state["signals"].get(coin["symbol"], {}).get("oi")
+                # DUZELTME: Acik pozisyonu olan coinlerin 1m high/low verisini
+                # 1H tarama mumuyla EZME! Sadece acik pozisyonu olmayanlara yaz.
+                if coin["instId"] not in open_ids:
+                    last = candles[-1]
+                    price_by_inst[coin["instId"]] = {
+                        "last": last["close"], "high": last["high"], "low": last["low"]}
                 state["signals"][coin["symbol"]] = {
                     **info,
                     "instId": coin["instId"],
@@ -1055,7 +1065,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     if scanned:
         def _extra(sym: str) -> tuple[str, dict]:
             try:
-                return sym, fetch_extra(scanned_inst[sym], prev_ois.get(sym))
+                return sym, fetch_extra(scanned_inst[sym])
             except Exception:  # noqa: BLE001
                 return sym, {}
 
