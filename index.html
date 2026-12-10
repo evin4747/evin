@@ -300,7 +300,9 @@ const ALL_MODULE_IDS=MODULE_IDS.concat(SYS_IDS);
    close_position) artık bot.py'den gerçek veriyle beslenir:
    signals'daki trend_15m/trend_1h yönleri, ob_imbalance, funding_rate,
    oi_change_pct alanları + state.close_manager (kontrol edilen pozisyon
-   sayısı). Alanı olmayan (henüz taranmamış) sembol oy vermez -> BEKLİYOR.
+   sayısı). ema9/ema21/momentum_pct/rsi/macd de 1H mumlardan gerçek
+   hesaplanır (rsi: RSI(14), macd: MACD histogram). Alanı olmayan
+   (henüz taranmamış) sembol oy vermez -> BEKLİYOR.
    Sistem modülleri evren/risk verisinden türetilir. */
 function deriveModuleStatus(signals,d){
   d=d||{};
@@ -322,8 +324,8 @@ function deriveModuleStatus(signals,d){
     vote(acc.swing_structure, dirLong?'long':dirShort?'short':'neutral');
     vote(acc.price_ema9, p9?'long':'short');
     vote(acc.price_ema21, p21?'long':'short');
-    vote(acc.rsi, momLong?'long':momShort?'short':'neutral');
-    vote(acc.macd, momLong?'long':momShort?'short':'neutral');
+    vote(acc.rsi, typeof s.rsi==='number'?(s.rsi<30?'long':s.rsi>70?'short':'neutral'):(momLong?'long':momShort?'short':'neutral'));
+    vote(acc.macd, typeof s.macd==='number'?(s.macd>0?'long':s.macd<0?'short':'neutral'):(momLong?'long':momShort?'short':'neutral'));
     vote(acc.rsi_momentum, momLong?'long':momShort?'short':'neutral');
     vote(acc.candle_body, momLong?'long':momShort?'short':'neutral');
     if((s.volume_ratio||0)>=0.8) acc.volume.passed++; else acc.volume.failed++;
@@ -367,7 +369,9 @@ function deriveModuleStatus(signals,d){
     lastVote.ema_trend=lastVote.ema_slope=lastVote.swing_structure=emaLong?'LONG':s.ema9<s.ema21?'SHORT':'NEUTRAL';
     lastVote.price_ema9=s.price>s.ema9?'LONG':'SHORT';
     lastVote.price_ema21=s.price>s.ema21?'LONG':'SHORT';
-    lastVote.rsi=lastVote.macd=lastVote.rsi_momentum=lastVote.candle_body=(s.momentum_pct||0)>0?'LONG':(s.momentum_pct||0)<0?'SHORT':'NEUTRAL';
+    lastVote.rsi_momentum=lastVote.candle_body=(s.momentum_pct||0)>0?'LONG':(s.momentum_pct||0)<0?'SHORT':'NEUTRAL';
+    lastVote.rsi=typeof s.rsi==='number'?(s.rsi<30?'LONG':s.rsi>70?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
+    lastVote.macd=typeof s.macd==='number'?(s.macd>0?'LONG':s.macd<0?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
     lastVote.volume=(s.volume_ratio||0)>=0.8?'PASS':'FAIL';
     lastVote.breakout=(s.signal==='LONG'||s.signal==='SHORT')?'PASS':'FAIL';
     lastVote.volatility=Math.abs(s.momentum_pct||0)>=0.05?'PASS':'FAIL';
