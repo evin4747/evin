@@ -92,7 +92,7 @@ VOLUME_RATIO_MIN = 1.0         # son hacim >= ortalamanin %100'u (eskiden %80'i)
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
 # Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
-BTC_FILTER = True   # BTC 5dk trendine (EMA9/EMA21) ters yon islem acma
+BTC_FILTER = True   # BTC 5m EMA9/EMA21 trendine ters yon islem acma
 MTF_FILTER = True   # 15m/1h trend ters yondeyse sinyali engelle
 OB_FILTER = True    # Order book dengesizligi sinyalin tersi yondeyse engelle
 OB_IMBALANCE_MIN = 0.2   # |ob_imbalance| esigi (-1...+1 arasi)
@@ -183,6 +183,19 @@ def fetch_universe() -> list[dict]:
     coins.sort(key=lambda c: c["vol_usdt_24h"], reverse=True)
     return coins
 
+
+
+def fetch_ticker(inst_id: str) -> dict:
+    """Guncel ticker fiyatini ve 24s verisini al."""
+    data = okx_get("/api/v5/market/ticker", {"instId": inst_id})["data"]
+    if not data:
+        raise RuntimeError(f"Ticker verisi bos: {inst_id}")
+    item = data[0]
+    last = float(item.get("last") or 0)
+    if last <= 0:
+        raise RuntimeError(f"Gecersiz ticker fiyati: {inst_id}")
+    return {"last": last, "bid": float(item.get("bidPx") or 0),
+            "ask": float(item.get("askPx") or 0)}
 
 def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> list[dict]:
     """Mumlar. OKX en yeniden eskiye doner; biz eskiye gore siralariz.
@@ -315,14 +328,19 @@ def analyse(candles: list[dict]) -> dict | None:
     vol_ratio = (vols[-1] / avg_vol) if avg_vol > 0 else 0.0
     sep_pct = abs(ema9 - ema21) / ema21 * 100 if ema21 else 0.0
 
+    # Gercek EMA kesismesi: son kapanmis mumda yon degismis olmali.
+    prev_ema9, prev_ema21 = e9[-2], e21[-2]
+    crossed_up = prev_ema9 <= prev_ema21 and ema9 > ema21
+    crossed_down = prev_ema9 >= prev_ema21 and ema9 < ema21
+
     signal = "BEKLE"
     reason = ""
-    if ema9 > ema21 and momentum_pct >= MOMENTUM_MIN_PCT and vol_ratio >= VOLUME_RATIO_MIN and sep_pct >= EMA_SEP_MIN_PCT:
+    if crossed_up and momentum_pct >= MOMENTUM_MIN_PCT and vol_ratio >= VOLUME_RATIO_MIN and sep_pct >= EMA_SEP_MIN_PCT:
         signal = "LONG"
-        reason = f"EMA9({ema9:.4g}) > EMA21({ema21:.4g}), momentum +%{momentum_pct:.2f}, hacim x{vol_ratio:.2f}"
-    elif ema9 < ema21 and momentum_pct <= -MOMENTUM_MIN_PCT and vol_ratio >= VOLUME_RATIO_MIN and sep_pct >= EMA_SEP_MIN_PCT:
+        reason = f"EMA9/EMA21 yukari kesisim, momentum +%{momentum_pct:.2f}, hacim x{vol_ratio:.2f}"
+    elif crossed_down and momentum_pct <= -MOMENTUM_MIN_PCT and vol_ratio >= VOLUME_RATIO_MIN and sep_pct >= EMA_SEP_MIN_PCT:
         signal = "SHORT"
-        reason = f"EMA9({ema9:.4g}) < EMA21({ema21:.4g}), momentum %{momentum_pct:.2f}, hacim x{vol_ratio:.2f}"
+        reason = f"EMA9/EMA21 asagi kesisim, momentum %{momentum_pct:.2f}, hacim x{vol_ratio:.2f}"
     else:
         parts = []
         if ema9 > ema21:
@@ -365,7 +383,7 @@ def filter_reason(state: dict, sig: dict) -> str | None:
     # 1) BTC trend filtresi: BTC 5dk EMA yonune ters islem acma.
     #    BTC YATAY veya BTC verisi yoksa filtre uygulanmaz.
     if BTC_FILTER:
-        btc_dir = state.get("signals", {}).get("BTC", {}).get("direction")
+        btc_dir = state.get("btc_filter_data", {}).get("trend_5m")
         if btc_dir == "YUKARI" and direction == "SHORT":
             return "BTC filtresi: BTC yukarida (EMA9>EMA21), SHORT engellendi"
         if btc_dir == "ASAGI" and direction == "LONG":
@@ -424,7 +442,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "EMA 9/21 kesisimi + momentum + hacim onayi, cift yonlu (LONG/SHORT); yeni islemde BTC trend filtresi + 15m/1h onayi + order book + funding + OI onayi",
+        "strategy": "EMA 9/21 gercek kesisim + momentum + hacim onayi, cift yonlu (LONG/SHORT); yeni islemde BTC 5m trend filtresi + 15m/1h onayi + order book + funding + OI filtresi",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -505,11 +523,20 @@ def load_state(path: Path) -> dict:
             for k, v in base.items():
                 st.setdefault(k, v)
             st.setdefault("universe", base["universe"])
+            if not isinstance(st.get("universe"), dict):
+                st["universe"] = {}
             for k, v in base["universe"].items():
                 st["universe"].setdefault(k, v)
-            # lifetime alani eksik anahtarlar icin tamamla
+            if not isinstance(st.get("lifetime"), dict):
+                st["lifetime"] = {}
             for k, v in base["lifetime"].items():
                 st["lifetime"].setdefault(k, v)
+            for key, default in (("open_positions", []), ("recent_trades", []),
+                                 ("signals", {}), ("market", []), ("feed", [])):
+                if not isinstance(st.get(key), type(default)):
+                    st[key] = default.copy()
+            if not isinstance(st.get("risk"), dict):
+                st["risk"] = {}
             if not had_lifetime:
                 # Ilk yukseltme: mevcut state'ten tohumla. O anki
                 # total/winning/losing degerleri 50'lik pencereden
@@ -606,7 +633,9 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     equity = state.get("equity", START_BALANCE)
     entry = signal["price"]
     risk_amount = equity * RISK_PER_TRADE
-    notional = risk_amount / SL_PCT
+    # SL zarari + tahmini gidis-donus komisyonu risk butcesini asmamali.
+    effective_risk_pct = SL_PCT + FEE_RATE_ROUNDTRIP
+    notional = risk_amount / effective_risk_pct
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
     # Bu ayarlarla (risk %1, SL %1, 10x) bir pozisyon $1.000 marjin ister;
@@ -742,8 +771,13 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         # Sinyal donusu: ters yon sinyali geldiyse kapat
         sig = state.get("signals", {}).get(pos["symbol"], {})
         sig_dir = sig.get("signal")
-        if sig_dir in ("LONG", "SHORT") and sig_dir != pos["direction"]:
-            _close(pos, last, "SINYAL DONUSU")
+        sig_ts = sig.get("candle_ts")
+        opened_ms = int(pos.get("opened_at_ms", 0))
+        # Yalnizca pozisyon acildiktan sonra kapanmis yeni mumdaki ters sinyal kapatir.
+        if (sig_dir in ("LONG", "SHORT") and sig_dir != pos["direction"]
+                and isinstance(sig_ts, (int, float))
+                and sig_ts > opened_ms):
+            _close(pos, last, "YENI MUMDA SINYAL DONUSU")
             continue
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
@@ -767,7 +801,7 @@ def refresh_universe(state: dict) -> list[dict]:
     u["tradable"] = len(tradable)
     u["watchlist"] = len(watchlist)
     u["last_refresh"] = now_iso()
-    n_batches = math.ceil(len(tradable) / BATCH_SIZE) if tradable else 0
+    n_batches = math.ceil(len(tradable) / max(BATCH_SIZE, 1)) if tradable else 0
     u["total_batches"] = n_batches
     if n_batches:
         u["full_sweep_minutes_est"] = round(n_batches * LOOP_INTERVAL / 60, 1)
@@ -805,21 +839,34 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     """Bir dongu: acik pozisyonlari kontrol et + siradaki grup(lar)i tara."""
     check_daily_reset(state)
     tradable = [c for c in coins if c["liquid"]]
-    if not tradable:
-        log("Isleme uygun coin yok; evren yenileniyor...")
-        return coins
 
-    # 1) Acik pozisyonlarin fiyatini once cek (risk yonetimi beklemez)
+    # 1) Acik pozisyonlarin fiyatini her kosulda cek; tradable bos olsa da yonet.
     price_by_inst: dict[str, dict] = {}
-    open_ids = [p["instId"] for p in state["open_positions"]]
+    open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
     for inst_id in open_ids:
         try:
-            candles = fetch_candles(inst_id, limit=5)
-            last = candles[-1]
-            price_by_inst[inst_id] = {"last": last["close"], "high": last["high"], "low": last["low"]}
-            time.sleep(0.15)
+            ticker = fetch_ticker(inst_id)
+            candles = fetch_candles(inst_id, limit=3, bar="1m")
+            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
+            # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
+            opened_ms = min(int(p.get("opened_at_ms", 0))
+                            for p in state["open_positions"] if p["instId"] == inst_id)
+            post_entry = [c for c in candles if c["ts"] >= opened_ms]
+            high = max((c["high"] for c in post_entry), default=ticker["last"])
+            low = min((c["low"] for c in post_entry), default=ticker["last"])
+            price_by_inst[inst_id] = {"last": ticker["last"], "high": high, "low": low}
+            time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
             log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
+
+    # BTC 5m trendini ayri ve guncel cek; eski signals kaydina guvenme.
+    btc_trend = None
+    if BTC_FILTER:
+        try:
+            btc_trend = fetch_trend("BTC-USDT-SWAP", "5m")
+        except Exception as e:  # noqa: BLE001
+            log(f"BTC 5m trendi alinamadi: {e}")
+    state["btc_filter_data"] = {"trend_5m": btc_trend, "updated_at": now_iso()}
 
     # 2) Siradaki grup(lar)i tara
     u = state["universe"]
@@ -828,7 +875,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     scanned_inst: dict[str, str] = {}
     prev_ois: dict[str, float | None] = {}
     new_signals = 0
-    for _ in range(max(scan_batches, 1)):
+    for _ in range(max(scan_batches, 1) if total_batches else 0):
         batch_idx = u.get("batch_index", 0) % total_batches
         batch = tradable[batch_idx * BATCH_SIZE:(batch_idx + 1) * BATCH_SIZE]
         log(f"Tarama grubu {batch_idx + 1}/{total_batches} ({len(batch)} coin): "
@@ -924,8 +971,24 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             sig["filtered"] = False
             sig.pop("filter_reason", None)
             coin = next((c for c in tradable if c["symbol"] == sym), None)
-            if coin and open_position(state, sym, coin["instId"], sig):
-                opened += 1
+            if coin:
+                try:
+                    ticker = fetch_ticker(coin["instId"])
+                    # Spread filtresi: bid/ask mevcutsa %0.20 ustu spread ile girme.
+                    bid, ask = ticker.get("bid", 0), ticker.get("ask", 0)
+                    if bid > 0 and ask > 0:
+                        spread_pct = (ask - bid) / ((ask + bid) / 2) * 100
+                        if spread_pct > 0.20:
+                            sig["filtered"] = True
+                            sig["filter_reason"] = f"Spread cok yuksek (%{spread_pct:.3f})"
+                            log(f"  {sym} filtrelendi: {sig['filter_reason']}")
+                            continue
+                    entry_sig = dict(sig)
+                    entry_sig["price"] = ticker["last"]
+                    if open_position(state, sym, coin["instId"], entry_sig):
+                        opened += 1
+                except Exception as e:  # noqa: BLE001
+                    log(f"  {sym}: guncel giris fiyati alinamadi, islem acilmadi: {e}")
         if opened == 0:
             log("  Bu grupta yeni islem sinyali yok (veya zaten acik).")
     else:
@@ -974,6 +1037,12 @@ def main() -> int:
     ap.add_argument("--batch-size", type=int, default=BATCH_SIZE, help="Grup basina coin sayisi (varsayilan 20)")
     args = ap.parse_args()
 
+    if args.batch_size < 1:
+        ap.error("--batch-size en az 1 olmalidir")
+    if args.interval < 1:
+        ap.error("--interval en az 1 saniye olmalidir")
+    if args.scan_batches < 1:
+        ap.error("--scan-batches en az 1 olmalidir")
     BATCH_SIZE = args.batch_size
 
     script_dir = Path(__file__).resolve().parent
