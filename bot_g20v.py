@@ -37,10 +37,12 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - SL/TP sabit % değil, ATR bazlıdır. Max tutma 120 dk değil 48 saattir.
 - Sinyal dönüşüyle kapanış YOK; yerine 4H trend dönüşüyle kapanış var.
-- Evren: backtest 10 coinle yapıldı, bu bot canlı bot gibi tüm likit
-  USDT-SWAP evrenini tarar (Patron'un isteği: bütün coinler). Bu,
-  ileri testin backtestten farklı bir evrende koştuğu anlamına gelir —
-  sonuçlar birebir karşılaştırılamaz.
+- Evren (2026-12-11 degisiklik, backtest_liq1.py): kripto-only USDT-SWAP,
+  trailing 24s USDT hacimde ilk 20 coin. Once tum likit evren taraniyordu;
+  backtest tum evrenle -$22.869, top 20 ile +$3.302 verdi (4 pencere
+  toplami) — Patron onayiyla top 20'ye gecildi. Kripto-disi perplar
+  (144 sembol bloklist) ve ilk 20 disi coinler izleme listesinde kalir.
+  Acik pozisyonlar evren filtresine takilmaz, yonetilmeye devam eder.
 - SL/TP takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
   zaten 1m uçlarını kapsadığı için backtestteki 1H kontrolüyle aynı
   uçları yakalar; sadece daha erken tepki verir.
@@ -101,6 +103,60 @@ NEW_LISTING_DAYS = 7
 BATCH_SIZE = 20
 LOOP_INTERVAL = 30             # saniye
 UNIVERSE_REFRESH_MINUTES = 60
+
+# --- Likidite filtresi (2026-12-11, backtest_liq1.py) -------------------
+# Evren: kripto-only USDT-SWAP, trailing 24s USDT hacimde ILK 20 coin.
+# Backtest (4 pencere toplami): tum evren -$22.869, kripto top 50 -$2.251,
+# kripto top 20 +$3.302. Filtre 4 pencerenin 4'unde de iyilestirdi ama
+# top 20 bile 2 pencerede kaybetti (PF en fazla 1,21) — saglam kenar
+# degil, en az kotu secenek; sanal ileri test devam ediyor.
+# NON_CRYPTO_BLOCKLIST: backtest_liq1_result.json
+# p*_universe.non_crypto_blocked birlesimi (144 sembol) — hisse/ETF/
+# emtia/forex perpetual'lari. Bloklistteki coinler izleme listesine
+# duser, yeni giris alamaz. ACIK POZISYONLAR bu filtreye takilmaz:
+# run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/TP/
+# trend donusu/max sure); bloklanan coinlerdeki pozisyonlar da
+# yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
+UNIVERSE_TOP_N = 20
+NON_CRYPTO_BLOCKLIST = frozenset({
+    "AAOI-USDT-SWAP", "AAPL-USDT-SWAP", "ADBE-USDT-SWAP", "AEHR-USDT-SWAP",
+    "AMAT-USDT-SWAP", "AMC-USDT-SWAP", "AMD-USDT-SWAP", "AMZN-USDT-SWAP",
+    "ANTHROPIC-USDT-SWAP", "APLD-USDT-SWAP", "APP-USDT-SWAP", "ARM-USDT-SWAP",
+    "ASML-USDT-SWAP", "AVGO-USDT-SWAP", "BILL-USDT-SWAP", "BMNR-USDT-SWAP",
+    "BRKB-USDT-SWAP", "BZ-USDT-SWAP", "CIEN-USDT-SWAP", "CL-USDT-SWAP",
+    "COHR-USDT-SWAP", "COIN-USDT-SWAP", "COST-USDT-SWAP", "CRCL-USDT-SWAP",
+    "CRDO-USDT-SWAP", "CRM-USDT-SWAP", "CRWD-USDT-SWAP", "CRWV-USDT-SWAP",
+    "CSCO-USDT-SWAP", "CSOPSAMSUNG2L-USDT-SWAP", "CSOPSKHYNIX2L-USDT-SWAP",
+    "CVX-USDT-SWAP", "CXMT-USDT-SWAP", "DELL-USDT-SWAP", "DKNG-USDT-SWAP",
+    "EWJ-USDT-SWAP", "EWY-USDT-SWAP", "EWZ-USDT-SWAP", "F-USDT-SWAP",
+    "GEV-USDT-SWAP", "GLW-USDT-SWAP", "GME-USDT-SWAP", "GOOGL-USDT-SWAP",
+    "GPRO-USDT-SWAP", "GPS-USDT-SWAP", "HIMS-USDT-SWAP", "HOOD-USDT-SWAP",
+    "HPE-USDT-SWAP", "HYUNDAI-USDT-SWAP", "IBM-USDT-SWAP", "INTC-USDT-SWAP",
+    "IONQ-USDT-SWAP", "IREN-USDT-SWAP", "ISRG-USDT-SWAP", "IWM-USDT-SWAP",
+    "JNJ-USDT-SWAP", "JP225-USDT-SWAP", "KIOXIA-USDT-SWAP", "KLAC-USDT-SWAP",
+    "KO-USDT-SWAP", "KR200-USDT-SWAP", "LLY-USDT-SWAP", "LRCX-USDT-SWAP",
+    "LUNR-USDT-SWAP", "MARA-USDT-SWAP", "META-USDT-SWAP", "MRK-USDT-SWAP",
+    "MRNA-USDT-SWAP", "MRVL-USDT-SWAP", "MSFT-USDT-SWAP", "MSTR-USDT-SWAP",
+    "MU-USDT-SWAP", "NBIS-USDT-SWAP", "NET-USDT-SWAP", "NFLX-USDT-SWAP",
+    "NG-USDT-SWAP", "NOK-USDT-SWAP", "NOW-USDT-SWAP", "NVDA-USDT-SWAP",
+    "NVDL-USDT-SWAP", "OKTA-USDT-SWAP", "OL-USDT-SWAP", "ON-USDT-SWAP",
+    "OPENAI-USDT-SWAP", "ORCL-USDT-SWAP", "OSCR-USDT-SWAP", "OUST-USDT-SWAP",
+    "PLTR-USDT-SWAP", "POPMART-USDT-SWAP", "PYPL-USDT-SWAP", "QCOM-USDT-SWAP",
+    "QQQ-USDT-SWAP", "RDDT-USDT-SWAP", "RDW-USDT-SWAP", "RIOT-USDT-SWAP",
+    "RIVN-USDT-SWAP", "RKLB-USDT-SWAP", "ROK-USDT-SWAP", "SAMSUNG-USDT-SWAP",
+    "SHEIN-USDT-SWAP", "SHOP-USDT-SWAP", "SKHY-USDT-SWAP", "SKHYNIX-USDT-SWAP",
+    "SMCI-USDT-SWAP", "SMH-USDT-SWAP", "SNDK-USDT-SWAP", "SNOW-USDT-SWAP",
+    "SOFTBANK-USDT-SWAP", "SONY-USDT-SWAP", "SOXL-USDT-SWAP", "SOXS-USDT-SWAP",
+    "SPX-USDT-SWAP", "SPY-USDT-SWAP", "SQQQ-USDT-SWAP", "TER-USDT-SWAP",
+    "TMF-USDT-SWAP", "TQQQ-USDT-SWAP", "TSEM-USDT-SWAP", "TSLA-USDT-SWAP",
+    "TSLL-USDT-SWAP", "TSM-USDT-SWAP", "TTMI-USDT-SWAP", "TTWO-USDT-SWAP",
+    "TWLO-USDT-SWAP", "UNH-USDT-SWAP", "URNM-USDT-SWAP", "US100-USDT-SWAP",
+    "US500-USDT-SWAP", "USO-USDT-SWAP", "UVXY-USDT-SWAP", "WDC-USDT-SWAP",
+    "WMT-USDT-SWAP", "XAG-USDT-SWAP", "XAU-USDT-SWAP", "XBI-USDT-SWAP",
+    "XCU-USDT-SWAP", "XIAOMI-USDT-SWAP", "XLE-USDT-SWAP", "XOM-USDT-SWAP",
+    "XPD-USDT-SWAP", "XPT-USDT-SWAP", "ZHIPU-USDT-SWAP", "ZHONGJI-USDT-SWAP",
+    "ZM-USDT-SWAP",
+})
 
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
@@ -185,6 +241,19 @@ def fetch_universe() -> list[dict]:
             "liquid": liquid,
         })
     coins.sort(key=lambda c: c["vol_usdt_24h"], reverse=True)
+    # Likidite filtresi (2026-12-11, backtest_liq1): evren = kripto-only,
+    # trailing 24s USDT hacimde ilk UNIVERSE_TOP_N coin. Bloklistteki
+    # kripto-disi perplar ve ilk 20 disi coinler izleme listesine duser
+    # (liquid=False) — yeni giris alamazlar. Acik pozisyonlar etkilenmez.
+    rank = 0
+    for c in coins:
+        if c["instId"] in NON_CRYPTO_BLOCKLIST:
+            c["liquid"] = False
+            continue
+        if c["liquid"]:
+            rank += 1
+            if rank > UNIVERSE_TOP_N:
+                c["liquid"] = False
     return coins
 
 
@@ -900,6 +969,8 @@ def default_state() -> dict:
             "live_usdt_swap": 0,
             "tradable": 0,
             "watchlist": 0,
+            "top_n": UNIVERSE_TOP_N,
+            "non_crypto_blocked": 0,
             "tradable_min_vol_usdt_24h": TRADABLE_MIN_VOL_USDT_24H,
             "new_listing_days": NEW_LISTING_DAYS,
             "batch_size": BATCH_SIZE,
@@ -1227,13 +1298,17 @@ def refresh_universe(state: dict) -> list[dict]:
     u["live_usdt_swap"] = len(live)
     u["tradable"] = len(tradable)
     u["watchlist"] = len(watchlist)
+    u["top_n"] = UNIVERSE_TOP_N
+    u["non_crypto_blocked"] = len([c for c in coins
+                                   if c["instId"] in NON_CRYPTO_BLOCKLIST])
     u["last_refresh"] = now_iso()
     n_batches = math.ceil(len(tradable) / max(BATCH_SIZE, 1)) if tradable else 0
     u["total_batches"] = n_batches
     if n_batches:
         u["full_sweep_minutes_est"] = round(n_batches * LOOP_INTERVAL / 60, 1)
     log(f"Evren yenilendi: {len(coins)} USDT-SWAP ({len(live)} live), "
-        f"likit/isleme uygun: {len(tradable)}, izleme: {len(watchlist)}, "
+        f"likit/isleme uygun: {len(tradable)} (ilk {UNIVERSE_TOP_N} kripto), "
+        f"bloklanan kripto-disi: {u['non_crypto_blocked']}, izleme: {len(watchlist)}, "
         f"grup sayisi: {n_batches}, tam tarama ~{u['full_sweep_minutes_est']} dk")
     return coins
 
