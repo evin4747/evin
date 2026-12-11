@@ -277,20 +277,31 @@ def fetch_open_interest_with_change(inst_id: str) -> tuple[float | None, float |
     """OI ve degisim yuzdesini OKX'in kendi 5m OI gecmisinden ceker
     (rubik endpoint'i). 15m bu endpoint'te GECERSIZ (hata 51000);
     gecerli periyotlar: 5m, 1H, 1D. Basarisiz olursa public
-    open-interest'e duser (oi + degisim None)."""
+    open-interest'e duser (oi + degisim None).
+    NOT (2026-12-11 arastirma): oi_change_pct canli state'te ~%30
+    dolu; endpoint saglam, kayip gecici — kume iki anlik goruntu
+    arasinda donuyor (BTC birinde yok, digerinde var). Sebep: GitHub
+    Actions paylasimli cikis IP'sinde OKX hiz siniri (429) / gecici
+    hata. Bu yuzden rubik cagrisina 1 tekrar (0,5 sn bekleme) eklendi;
+    yine olmazsa fallback calisir (oi + None)."""
     symbol = inst_id.replace("-USDT-SWAP", "")
-    try:
-        hist = okx_get(
-            "/api/v5/rubik/stat/contracts/open-interest-volume",
-            {"ccy": symbol, "period": "5m"},
-        )["data"]
-        if len(hist) >= 2:
-            oi_now = float(hist[0][1])
-            oi_prev = float(hist[1][1])
-            oi_change = round((oi_now - oi_prev) / oi_prev * 100, 4) if oi_prev > 0 else None
-            return oi_now, oi_change
-    except Exception:  # noqa: BLE001
-        pass
+    hist = None
+    for attempt in range(2):
+        try:
+            hist = okx_get(
+                "/api/v5/rubik/stat/contracts/open-interest-volume",
+                {"ccy": symbol, "period": "5m"},
+            )["data"]
+            break
+        except Exception:  # noqa: BLE001
+            hist = None
+            if attempt == 0:
+                time.sleep(0.5)
+    if hist and len(hist) >= 2:
+        oi_now = float(hist[0][1])
+        oi_prev = float(hist[1][1])
+        oi_change = round((oi_now - oi_prev) / oi_prev * 100, 4) if oi_prev > 0 else None
+        return oi_now, oi_change
 
     try:
         data = okx_get("/api/v5/public/open-interest", {"instId": inst_id})["data"][0]
@@ -299,10 +310,47 @@ def fetch_open_interest_with_change(inst_id: str) -> tuple[float | None, float |
         return None, None
 
 
+def fetch_long_short_ratio(inst_id: str) -> float | None:
+    """Long/short hesap orani (rubik, 5m): >1 = long hesaplar agirlikta.
+    Son kayit alinir."""
+    symbol = inst_id.replace("-USDT-SWAP", "")
+    try:
+        data = okx_get(
+            "/api/v5/rubik/stat/contracts/long-short-account-ratio",
+            {"ccy": symbol, "period": "5m"},
+        )["data"]
+        if data:
+            return round(float(data[0][1]), 4)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def fetch_taker_imbalance(inst_id: str) -> float | None:
+    """Taker hacim dengesi (rubik, 5m): +1 alici agirlikli, -1 satici
+    agirlikli. DOGRUSU: /api/v5/rubik/stat/taker-volume + instType=CONTRACTS
+    (/contracts/ yolu 404, instType=SWAP 51000 hatasi veriyor)."""
+    symbol = inst_id.replace("-USDT-SWAP", "")
+    try:
+        data = okx_get(
+            "/api/v5/rubik/stat/taker-volume",
+            {"ccy": symbol, "period": "5m", "instType": "CONTRACTS"},
+        )["data"]
+        if data:
+            buy, sell = float(data[0][1]), float(data[0][2])
+            tot = buy + sell
+            if tot > 0:
+                return round((buy - sell) / tot, 4)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def fetch_extra(inst_id: str) -> dict:
     """Bir coin icin ek modul verisini tek yerden cek (trend_15m,
-    orderbook, funding, open interest + degisimi). Her alt cagri kendi
-    icinde guvenlidir; basarisiz olan alan None kalir."""
+    orderbook, funding, open interest + degisimi, long/short orani,
+    taker hacim dengesi). Her alt cagri kendi icinde guvenlidir;
+    basarisiz olan alan None kalir."""
     oi_now, oi_change = fetch_open_interest_with_change(inst_id)
     return {
         "trend_15m": fetch_trend(inst_id, "15m"),
@@ -310,6 +358,8 @@ def fetch_extra(inst_id: str) -> dict:
         "funding_rate": fetch_funding_rate(inst_id),
         "oi": oi_now,
         "oi_change_pct": oi_change,
+        "long_short_ratio": fetch_long_short_ratio(inst_id),
+        "taker_imbalance": fetch_taker_imbalance(inst_id),
     }
 
 
@@ -454,6 +504,212 @@ def macd_histogram(closes: list[float]) -> list[float | None]:
     return hist
 
 
+# --- Ek panel gostergeleri (2026-12-11 modul genisletme) -----------------
+# Hepsi analyse() icindeki 1H/4H mumlardan hesaplanir: ek API cagrisi
+# YOK, tarama suresi uzamaz. Alim-satim kararina etkisi YOK — sadece
+# state'e yazilir, panel modulleri oy verir. Hesaplanamayan alan None
+# kalir (ilgili modul BEKLIYOR gorunur, sahte oy yok).
+# EKLEMEYEN: EMA50/EMA200 — 100 mumla EMA200 guvenilir hesaplanamaz
+# (tohum agirligi ~%37); 200+ mum cekmek taramayi yavaslatirdi.
+def stoch_rsi_last(closes: list[float], n: int = 14) -> float | None:
+    """Stochastic RSI(14): son RSI'nin son 14 RSI icindeki konumu (0-100)."""
+    rsi = [v for v in rsi_series(closes, n) if v is not None]
+    if len(rsi) < n:
+        return None
+    window = rsi[-n:]
+    lo, hi = min(window), max(window)
+    if hi - lo <= 0:
+        return 50.0
+    return round((window[-1] - lo) / (hi - lo) * 100, 2)
+
+
+def bollinger_last(closes: list[float], n: int = 20, k: float = 2.0):
+    """Bollinger %B (bant ici konum 0-1) ve bant genisligi (SMA'ya oran)."""
+    if len(closes) < n:
+        return None, None
+    m = sum(closes[-n:]) / n
+    sd = (sum((v - m) ** 2 for v in closes[-n:]) / n) ** 0.5
+    if sd <= 0:
+        return 0.5, 0.0
+    upper, lower = m + k * sd, m - k * sd
+    pctb = (closes[-1] - lower) / (upper - lower)
+    bw = (upper - lower) / m if m else 0.0
+    return round(pctb, 4), round(bw, 4)
+
+
+def cci_last(highs: list[float], lows: list[float], closes: list[float],
+             n: int = 20) -> float | None:
+    """CCI(20)."""
+    if len(closes) < n:
+        return None
+    tp = [(h + l + c) / 3 for h, l, c in
+          zip(highs[-n:], lows[-n:], closes[-n:])]
+    sma = sum(tp) / n
+    md = sum(abs(v - sma) for v in tp) / n
+    if md <= 0:
+        return 0.0
+    return round((tp[-1] - sma) / (0.015 * md), 2)
+
+
+def williams_r_last(highs: list[float], lows: list[float], closes: list[float],
+                    n: int = 14) -> float | None:
+    """Williams %R(14): -100..0."""
+    if len(closes) < n:
+        return None
+    hh = max(highs[-n:])
+    ll = min(lows[-n:])
+    if hh - ll <= 0:
+        return -50.0
+    return round((hh - closes[-1]) / (hh - ll) * -100, 2)
+
+
+def obv_slope_last(closes: list[float], vols: list[float], n: int = 5):
+    """OBV'nin son n mumdaki degisimi (ham). Isaret yon verir."""
+    if len(closes) < n + 1:
+        return None
+    obv = [vols[0]]
+    for i in range(1, len(closes)):
+        if closes[i] > closes[i - 1]:
+            obv.append(obv[-1] + vols[i])
+        elif closes[i] < closes[i - 1]:
+            obv.append(obv[-1] - vols[i])
+        else:
+            obv.append(obv[-1])
+    return round(obv[-1] - obv[-1 - n], 2)
+
+
+def vwap_position(candles: list[dict]):
+    """Gunluk VWAP: bugun 00:00 UTC'den beri 1H mumlarindan.
+    Doner: (vwap_degeri, konum_yuzdesi) veya (None, None).
+    Bugunden 3'ten az mum varsa guvenilmez sayilir."""
+    if not candles:
+        return None, None
+    now = datetime.now(timezone.utc)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight_ms = int(midnight.timestamp() * 1000)
+    pv = 0.0
+    vv = 0.0
+    cnt = 0
+    for c in candles:
+        if c.get("ts", 0) >= midnight_ms:
+            tp = (c["high"] + c["low"] + c["close"]) / 3
+            v = c.get("vol") or 0
+            pv += tp * v
+            vv += v
+            cnt += 1
+    if vv <= 0 or cnt < 3:
+        return None, None
+    vwap = pv / vv
+    last = candles[-1]["close"]
+    return (round(vwap, 8),
+            round((last - vwap) / vwap * 100, 4) if vwap else None)
+
+
+def ichimoku_score(highs: list[float], lows: list[float], closes: list[float]):
+    """Ichimoku: +1 bulus (fiyat>kijun ve tenkan>kijun), -1 ayi, 0 kararsiz."""
+    if len(closes) < 26:
+        return None
+    tenkan = (max(highs[-9:]) + min(lows[-9:])) / 2
+    kijun = (max(highs[-26:]) + min(lows[-26:])) / 2
+    last = closes[-1]
+    if last > kijun and tenkan > kijun:
+        return 1.0
+    if last < kijun and tenkan < kijun:
+        return -1.0
+    return 0.0
+
+
+def parabolic_sar_last(highs: list[float], lows: list[float], closes: list[float]):
+    """Parabolic SAR (AF 0.02, max 0.20) son degeri."""
+    n = len(closes)
+    if n < 5:
+        return None
+    up = closes[1] >= closes[0]
+    sar = lows[0] if up else highs[0]
+    ep = highs[0] if up else lows[0]
+    af = 0.02
+    for i in range(1, n):
+        prev_sar = sar
+        sar = prev_sar + af * (ep - prev_sar)
+        if up:
+            sar = min(sar, lows[i - 1], lows[i - 2] if i >= 2 else lows[i - 1])
+            if lows[i] < sar:
+                up = False
+                sar = ep
+                ep = lows[i]
+                af = 0.02
+            else:
+                if highs[i] > ep:
+                    ep = highs[i]
+                    af = min(af + 0.02, 0.20)
+        else:
+            sar = max(sar, highs[i - 1], highs[i - 2] if i >= 2 else highs[i - 1])
+            if highs[i] > sar:
+                up = True
+                sar = ep
+                ep = highs[i]
+                af = 0.02
+            else:
+                if lows[i] < ep:
+                    ep = lows[i]
+                    af = min(af + 0.02, 0.20)
+    return round(sar, 8)
+
+
+def keltner_position(closes: list[float], highs: list[float], lows: list[float]):
+    """Keltner konumu: (fiyat - EMA20) / (2*ATR10). >1 ust bant ustu,
+    <-1 alt bant alti."""
+    if len(closes) < 21:
+        return None
+    e20 = ema(closes, 20)[-1]
+    atr10 = atr_series(highs, lows, closes, n=10)[-1]
+    if not atr10:
+        return None
+    return round((closes[-1] - e20) / (2 * atr10), 4)
+
+
+def donchian_position(highs: list[float], lows: list[float], closes: list[float],
+                      n: int = 20) -> float | None:
+    """Donchian konumu: son 20 mum araligindaki konum (0-1)."""
+    if len(closes) < n:
+        return None
+    upper = max(highs[-n:])
+    lower = min(lows[-n:])
+    if upper - lower <= 0:
+        return 0.5
+    return round((closes[-1] - lower) / (upper - lower), 4)
+
+
+def supertrend_last(highs: list[float], lows: list[float], closes: list[float],
+                    n: int = 10, mult: float = 3.0):
+    """Supertrend(10, 3) son degeri."""
+    if len(closes) < n + 1:
+        return None
+    atr = atr_series(highs, lows, closes, n=n)
+    hl2 = [(h + l) / 2 for h, l in zip(highs, lows)]
+    fu = [None] * len(closes)
+    fl = [None] * len(closes)
+    st = [None] * len(closes)
+    trend = [1] * len(closes)
+    for i in range(len(closes)):
+        upper = hl2[i] + mult * atr[i]
+        lower = hl2[i] - mult * atr[i]
+        if i == 0:
+            fu[i], fl[i] = upper, lower
+            st[i] = lower
+            continue
+        fu[i] = upper if (upper < fu[i - 1] or closes[i - 1] > fu[i - 1]) else fu[i - 1]
+        fl[i] = lower if (lower > fl[i - 1] or closes[i - 1] < fl[i - 1]) else fl[i - 1]
+        if closes[i] > fu[i - 1]:
+            trend[i] = 1
+        elif closes[i] < fl[i - 1]:
+            trend[i] = -1
+        else:
+            trend[i] = trend[i - 1]
+        st[i] = fl[i] if trend[i] == 1 else fu[i]
+    return round(st[-1], 8) if st[-1] is not None else None
+
+
 def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     """G20V sinyal analizi (backtest9.py simulate() ile ayni mantik).
     1H kapanis kirilimi + 4H trend + hacim + 4H ADX.
@@ -485,15 +741,34 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     trend_1h_v = ("YUKARI" if ema9_v > ema21_v
                   else ("ASAGI" if ema9_v < ema21_v else "YATAY"))
 
+    # Ek panel gostergeleri (2026-12-11 modul genisletme): sadece veri,
+    # karar mantigina etkisi YOK.
+    stoch_rsi_v = stoch_rsi_last(closes)
+    boll_pctb_v, boll_bw_v = bollinger_last(closes)
+    adx_1h_v = adx_series(highs, lows, closes)[-1]
+    cci_v = cci_last(highs, lows, closes)
+    willr_v = williams_r_last(highs, lows, closes)
+    obv_slope_v = obv_slope_last(closes, vols)
+    vwap_v, vwap_pos_v = vwap_position(candles)
+    ichimoku_v = ichimoku_score(highs, lows, closes)
+    sar_v = parabolic_sar_last(highs, lows, closes)
+    keltner_v = keltner_position(closes, highs, lows)
+    donchian_v = donchian_position(highs, lows, closes)
+    supertrend_v = supertrend_last(highs, lows, closes)
+
     # Kirilim: onceki 20 mumun en yuksegi / en dusugu
     hi = max(highs[-BREAKOUT_N - 1:-1])
     lo = min(lows[-BREAKOUT_N - 1:-1])
     breakout = "LONG" if last > hi else ("SHORT" if last < lo else "BEKLE")
+    # Destek/direnç konumu: son 20 mum araligindaki yer (0-1)
+    sr_pos_v = round((last - lo) / (hi - lo), 4) if hi > lo else 0.5
 
     # 4H trend + ADX (son kapanmis 4H mumu)
     c4c = [c["close"] for c in candles_4h]
     c4h = [c["high"] for c in candles_4h]
     c4l = [c["low"] for c in candles_4h]
+    mom_4h_v = (round((c4c[-1] - c4c[-2]) / c4c[-2] * 100, 4)
+                if len(c4c) >= 2 and c4c[-2] else None)
     e9_4 = ema(c4c, 9)
     e21_4 = ema(c4c, 21)
     trend_4h = "YUKARI" if e9_4[-1] > e21_4[-1] else "ASAGI"
@@ -507,6 +782,10 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     # ATR stop mesafesi (1H)
     atr = atr_series(highs, lows, closes)
     atr_v = atr[-1]
+    atr_mean20 = (sum(atr[-20:]) / len(atr[-20:])
+                  if len(atr) >= 20 else None)
+    atr_ratio_v = (round(atr_v / atr_mean20, 4)
+                   if (atr_v and atr_mean20) else None)
     sl_dist = atr_v * ATR_MULT if atr_v else 0.0
 
     signal = "BEKLE"
@@ -537,6 +816,24 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
         "rsi": round(rsi_v, 2) if rsi_v is not None else None,
         "macd": round(macd_v, 8) if macd_v is not None else None,
         "trend_1h": trend_1h_v,
+        "stoch_rsi": stoch_rsi_v,
+        "bollinger_pctb": boll_pctb_v,
+        "bollinger_bw": boll_bw_v,
+        "atr_value": round(atr_v, 6) if atr_v else None,
+        "atr_ratio": atr_ratio_v,
+        "adx_1h": round(adx_1h_v, 2) if adx_1h_v is not None else None,
+        "cci": cci_v,
+        "williams_r": willr_v,
+        "obv_slope": obv_slope_v,
+        "vwap": vwap_v,
+        "vwap_pos": vwap_pos_v,
+        "ichimoku": ichimoku_v,
+        "sar": sar_v,
+        "keltner_pos": keltner_v,
+        "donchian_pos": donchian_v,
+        "supertrend": supertrend_v,
+        "momentum_4h": mom_4h_v,
+        "sr_pos": sr_pos_v,
         "breakout_high": hi,
         "breakout_low": lo,
         "trend_4h": trend_4h,
