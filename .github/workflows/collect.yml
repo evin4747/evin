@@ -1,0 +1,29 @@
+name: EVIN Order Book Collector
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: evin-ob-collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python3 collect_orderbook.py --once
+      - name: Defter verisini repoya yaz
+        run: |
+          git config user.name "EVIN Collector"
+          git config user.email "evin-collector@users.noreply.github.com"
+          git add data/orderbook_snapshots.jsonl
+          git diff --cached --quiet && echo "Degisiklik yok" && exit 0
+          git commit -m "OB: snapshot"
+          git pull --rebase
+          git push
