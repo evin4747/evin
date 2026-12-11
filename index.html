@@ -160,7 +160,7 @@ tr[data-sym]{cursor:pointer}
 <section class="card nshell" id="topModStrip">
  <div class="nshellhead">
   <span class="pulse" aria-label="canlı"></span>
-  <div class="heading" id="topModTitle">◆ EVİN ORBIT · 27 AKTİF MODÜL</div>
+  <div class="heading" id="topModTitle">◆ EVİN ORBIT · 44 AKTİF MODÜL</div>
   <span class="livebadge">● CANLI ÇALIŞIYOR</span>
   <div class="nshellmeta">
    <span>Son tarama: <b id="topModTime">—</b></span>
@@ -183,12 +183,12 @@ tr[data-sym]{cursor:pointer}
    <div class="ns-center"><b id="nsphereLead">—</b><small id="nsphereLeadSub">piyasa eğilimi</small></div>
   </div>
   <div>
-   <div class="ns-col-title">MODÜL KOMUTLARI · 27 MODÜL</div>
+   <div class="ns-col-title">MODÜL KOMUTLARI · 44 MODÜL</div>
    <div class="ns-orbit" id="topModGrid"><div style="color:var(--muted);font-size:11px">Modüller yükleniyor…</div></div>
   </div>
  </div>
  <div class="nsfootstats"><span id="nsFootLeft">—</span><span id="nsFootRight">—</span></div>
- <div class="nshellfoot">Yörünge bir beyindir: 27 modül halkalarda döner. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, öndeki düğümün adı yanında yazar. Merkezdeki yön, 27 modülün oy toplamıdır.</div>
+ <div class="nshellfoot">Yörünge bir beyindir: 44 modül halkalarda döner. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, öndeki düğümün adı yanında yazar. Merkezdeki yön, 44 modülün oy toplamıdır.</div>
 </section>
 
 <div class="grid3">
@@ -291,8 +291,9 @@ const fmtC=n=>{if(n==null||isNaN(n))return '—';if(Math.abs(n)>=1e9)return (n/1
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG={tp:2.0,sl:-1.0,dayLimit:3.0,staleMin:15};
 const LONGN={ema_trend:'5 dk EMA trendi',trend_15m:'15 dk trend',trend_1h:'1 sa trend',rsi:'RSI',macd:'MACD',volume:'Hacim onayı',candle_body:'Mum gövdesi',close_position:'Kapanış konumu',breakout:'Aralık kırılımı',ema_slope:'EMA eğimi',price_ema9:'Fiyat / EMA 9',price_ema21:'Fiyat / EMA 21',rsi_momentum:'RSI ivmesi',swing_structure:'Salınım yapısı',btc_direction:'BTC yönü',volatility:'Volatilite',orderbook:'Order book',funding:'Funding rate',open_interest:'Open interest',
+stoch_rsi:'Stoch RSI',bollinger:'Bollinger Bantları',atr_value:'ATR Volatilite',adx_1h:'ADX (1 sa)',cci:'CCI',williams_r:'Williams %R',obv:'OBV Eğimi',vwap:'VWAP Konumu',ichimoku:'Ichimoku',sar:'Parabolic SAR',keltner:'Keltner Kanalı',donchian:'Donchian Kanalı',supertrend:'Supertrend',momentum_4h:'4 sa Momentum',support_resistance:'Destek/Direnç',long_short_ratio:'Long/Short Oranı',taker_volume:'Taker Hacim',
 universe_scan:'Evren Tarama',liquidity_filter:'Likidite Filtresi',batch_scan:'Kademeli Tarama',margin_check:'Marjin Kontrolü',daily_limit:'Günlük Zarar Limiti',max_hold:'Max Tutma Süresi',fee_calc:'Ücret Hesabı',stats_engine:'İstatistik Motoru'};
-const MODULE_IDS=['ema_trend','trend_15m','trend_1h','rsi','macd','volume','candle_body','close_position','breakout','ema_slope','price_ema9','price_ema21','rsi_momentum','swing_structure','btc_direction','volatility','orderbook','funding','open_interest'];
+const MODULE_IDS=['ema_trend','trend_15m','trend_1h','rsi','macd','volume','candle_body','close_position','breakout','ema_slope','price_ema9','price_ema21','rsi_momentum','swing_structure','btc_direction','volatility','orderbook','funding','open_interest','stoch_rsi','bollinger','atr_value','adx_1h','cci','williams_r','obv','vwap','ichimoku','sar','keltner','donchian','supertrend','momentum_4h','support_resistance','long_short_ratio','taker_volume'];
 const SYS_IDS=['universe_scan','liquidity_filter','batch_scan','margin_check','daily_limit','max_hold','fee_calc','stats_engine'];
 const ALL_MODULE_IDS=MODULE_IDS.concat(SYS_IDS);
 /* ---- Modül oyları: signals'dan türet, sahte oy yok ----
@@ -303,6 +304,11 @@ const ALL_MODULE_IDS=MODULE_IDS.concat(SYS_IDS);
    sayısı). ema9/ema21/momentum_pct/rsi/macd de 1H mumlardan gerçek
    hesaplanır (rsi: RSI(14), macd: MACD histogram). Alanı olmayan
    (henüz taranmamış) sembol oy vermez -> BEKLİYOR.
+   2026-12-11 genişletme: 17 yeni sinyal modülü (stoch_rsi, bollinger,
+   atr_value, adx_1h, cci, williams_r, obv, vwap, ichimoku, sar, keltner,
+   donchian, supertrend, momentum_4h, support_resistance, long_short_ratio,
+   taker_volume) — hepsi bot_g20v.py'de 1H mumlardan veya OKX rubik
+   verisinden gerçek hesaplanır. Toplam 44 modül (36 sinyal + 8 sistem).
    Sistem modülleri evren/risk verisinden türetilir. */
 function deriveModuleStatus(signals,d){
   d=d||{};
@@ -342,6 +348,24 @@ function deriveModuleStatus(signals,d){
     if(typeof s.ob_imbalance==='number') vote(acc.orderbook, s.ob_imbalance>0.10?'long':s.ob_imbalance<-0.10?'short':'neutral');
     if(typeof s.funding_rate==='number') vote(acc.funding, s.funding_rate<-0.0002?'long':s.funding_rate>0.0002?'short':'neutral');
     if(typeof s.oi_change_pct==='number'){ const _m=s.momentum_pct||0; vote(acc.open_interest, s.oi_change_pct>0.5&&_m>0?'long':s.oi_change_pct>0.5&&_m<0?'short':'neutral'); }
+    /* --- 17 yeni modül (2026-12-11 genişletme): bot_g20v.py'den gelen gerçek veri --- */
+    if(typeof s.stoch_rsi==='number') vote(acc.stoch_rsi, s.stoch_rsi<20?'long':s.stoch_rsi>80?'short':'neutral');
+    if(typeof s.bollinger_pctb==='number') vote(acc.bollinger, s.bollinger_pctb<0.2?'long':s.bollinger_pctb>0.8?'short':'neutral');
+    if(typeof s.atr_ratio==='number'){ const _m=s.momentum_pct||0; vote(acc.atr_value, s.atr_ratio>1.1&&_m>0?'long':s.atr_ratio>1.1&&_m<0?'short':'neutral'); }
+    if(typeof s.adx_1h==='number') vote(acc.adx_1h, s.adx_1h>=25?(emaLong?'long':'short'):'neutral');
+    if(typeof s.cci==='number') vote(acc.cci, s.cci<-100?'long':s.cci>100?'short':'neutral');
+    if(typeof s.williams_r==='number') vote(acc.williams_r, s.williams_r<-80?'long':s.williams_r>-20?'short':'neutral');
+    if(typeof s.obv_slope==='number') vote(acc.obv, s.obv_slope>0?'long':s.obv_slope<0?'short':'neutral');
+    if(typeof s.vwap_pos==='number') vote(acc.vwap, s.vwap_pos>0?'long':s.vwap_pos<0?'short':'neutral');
+    if(typeof s.ichimoku==='number') vote(acc.ichimoku, s.ichimoku>0?'long':s.ichimoku<0?'short':'neutral');
+    if(typeof s.sar==='number'&&typeof s.price==='number') vote(acc.sar, s.price>s.sar?'long':'short');
+    if(typeof s.keltner_pos==='number') vote(acc.keltner, s.keltner_pos>1?'long':s.keltner_pos<-1?'short':'neutral');
+    if(typeof s.donchian_pos==='number') vote(acc.donchian, s.donchian_pos>0.95?'long':s.donchian_pos<0.05?'short':'neutral');
+    if(typeof s.supertrend==='number'&&typeof s.price==='number') vote(acc.supertrend, s.price>s.supertrend?'long':'short');
+    if(typeof s.momentum_4h==='number') vote(acc.momentum_4h, s.momentum_4h>0?'long':s.momentum_4h<0?'short':'neutral');
+    if(typeof s.sr_pos==='number') vote(acc.support_resistance, s.sr_pos<0.2?'long':s.sr_pos>0.8?'short':'neutral');
+    if(typeof s.long_short_ratio==='number') vote(acc.long_short_ratio, s.long_short_ratio>1.8?'short':s.long_short_ratio<0.8?'long':'neutral');
+    if(typeof s.taker_imbalance==='number') vote(acc.taker_volume, s.taker_imbalance>0.1?'long':s.taker_imbalance<-0.1?'short':'neutral');
   });
   const u=d.universe||{}, r=d.risk||{};
   const scanned=u.scanned_coins||0, tradable=u.tradable||0, watch=u.watchlist||0;
@@ -381,6 +405,23 @@ function deriveModuleStatus(signals,d){
     lastVote.orderbook=typeof s.ob_imbalance==='number'?(s.ob_imbalance>0.10?'LONG':s.ob_imbalance<-0.10?'SHORT':'NEUTRAL'):'';
     lastVote.funding=typeof s.funding_rate==='number'?(s.funding_rate<-0.0002?'LONG':s.funding_rate>0.0002?'SHORT':'NEUTRAL'):'';
     lastVote.open_interest=typeof s.oi_change_pct==='number'?((s.oi_change_pct>0.5&&(s.momentum_pct||0)>0)?'LONG':(s.oi_change_pct>0.5&&(s.momentum_pct||0)<0)?'SHORT':'NEUTRAL'):'';
+    lastVote.stoch_rsi=typeof s.stoch_rsi==='number'?(s.stoch_rsi<20?'LONG':s.stoch_rsi>80?'SHORT':'NEUTRAL'):'';
+    lastVote.bollinger=typeof s.bollinger_pctb==='number'?(s.bollinger_pctb<0.2?'LONG':s.bollinger_pctb>0.8?'SHORT':'NEUTRAL'):'';
+    lastVote.atr_value=typeof s.atr_ratio==='number'?((s.atr_ratio>1.1&&(s.momentum_pct||0)>0)?'LONG':(s.atr_ratio>1.1&&(s.momentum_pct||0)<0)?'SHORT':'NEUTRAL'):'';
+    lastVote.adx_1h=typeof s.adx_1h==='number'?(s.adx_1h>=25?(emaLong?'LONG':'SHORT'):'NEUTRAL'):'';
+    lastVote.cci=typeof s.cci==='number'?(s.cci<-100?'LONG':s.cci>100?'SHORT':'NEUTRAL'):'';
+    lastVote.williams_r=typeof s.williams_r==='number'?(s.williams_r<-80?'LONG':s.williams_r>-20?'SHORT':'NEUTRAL'):'';
+    lastVote.obv=typeof s.obv_slope==='number'?(s.obv_slope>0?'LONG':s.obv_slope<0?'SHORT':'NEUTRAL'):'';
+    lastVote.vwap=typeof s.vwap_pos==='number'?(s.vwap_pos>0?'LONG':s.vwap_pos<0?'SHORT':'NEUTRAL'):'';
+    lastVote.ichimoku=typeof s.ichimoku==='number'?(s.ichimoku>0?'LONG':s.ichimoku<0?'SHORT':'NEUTRAL'):'';
+    lastVote.sar=(typeof s.sar==='number'&&typeof s.price==='number')?(s.price>s.sar?'LONG':'SHORT'):'';
+    lastVote.keltner=typeof s.keltner_pos==='number'?(s.keltner_pos>1?'LONG':s.keltner_pos<-1?'SHORT':'NEUTRAL'):'';
+    lastVote.donchian=typeof s.donchian_pos==='number'?(s.donchian_pos>0.95?'LONG':s.donchian_pos<0.05?'SHORT':'NEUTRAL'):'';
+    lastVote.supertrend=(typeof s.supertrend==='number'&&typeof s.price==='number')?(s.price>s.supertrend?'LONG':'SHORT'):'';
+    lastVote.momentum_4h=typeof s.momentum_4h==='number'?(s.momentum_4h>0?'LONG':s.momentum_4h<0?'SHORT':'NEUTRAL'):'';
+    lastVote.support_resistance=typeof s.sr_pos==='number'?(s.sr_pos<0.2?'LONG':s.sr_pos>0.8?'SHORT':'NEUTRAL'):'';
+    lastVote.long_short_ratio=typeof s.long_short_ratio==='number'?(s.long_short_ratio>1.8?'SHORT':s.long_short_ratio<0.8?'LONG':'NEUTRAL'):'';
+    lastVote.taker_volume=typeof s.taker_imbalance==='number'?(s.taker_imbalance>0.1?'LONG':s.taker_imbalance<-0.1?'SHORT':'NEUTRAL'):'';
     lastVote.close_position=cm.updated_at?'PASS':'';
     lastVote.universe_scan=scanned>0?'PASS':'FAIL';
     lastVote.liquidity_filter=tradable>0?'PASS':'FAIL';
@@ -671,7 +712,7 @@ const TORUS=[];
 (function(){ const cols=['#5b8def','#7c6cf0','#3b82f6','#8b5cf6','#2563eb','#6d5bd0']; for(let i=0;i<800;i++){ TORUS.push({th:Math.random()*Math.PI*2, ph:Math.random()*Math.PI*2, mr:0.02+Math.random()*0.16, sz:0.8+Math.random()*1.6, col:cols[i%cols.length]}); } })();
 const NS_PILLS=[
   {t:'ÇİFT YÖN', a:-Math.PI/2-0.4, c:'#f59e0b'},
-  {t:'27 MODÜL', a:-Math.PI/2+0.4, c:'#f59e0b'},
+  {t:'44 MODÜL', a:-Math.PI/2+0.4, c:'#f59e0b'},
   {t:'SİNYAL', a:-Math.PI/4, c:'#3b82f6'},
   {t:'10x KALDIRAÇ', a:0, c:'#3b82f6'},
   {t:'STOP %1 · TP %2', a:Math.PI/4, c:'#3b82f6'},
@@ -705,9 +746,9 @@ function drawNSphere(){
     ctx.beginPath(); ctx.arc(x, y, p.sz*(0.6+0.7*s), 0, Math.PI*2); ctx.fill();
   });
   ctx.globalAlpha=1;
-  /* 27 modül düğümü: torus üstünde döner */
+  /* modül düğümleri: torus üstünde döner (sayı dinamik) */
   const nodes=NS_MODS.map((m,i)=>{
-    const a=nsAngle+i*(Math.PI*2/27);
+    const a=nsAngle+i*(Math.PI*2/Math.max(NS_MODS.length,1));
     const s=(Math.sin(a)+1)/2;
     return {...m, x:cx+Math.cos(a)*R, y:cy+Math.sin(a)*R*TILT, s, a};
   });
@@ -799,7 +840,7 @@ function renderEdgeDecision(d){
    <div class="drow"><span class="dl">LONG</span><b class="green">${longs} · %${(longs/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${longs/tot*100}%;background:var(--green)"></i></div>
    <div class="drow"><span class="dl">SHORT</span><b class="red">${shorts} · %${(shorts/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${shorts/tot*100}%;background:var(--red)"></i></div>
    <div class="drow"><span class="dl">BEKLE</span><b>${waits} · %${(waits/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${waits/tot*100}%;background:var(--muted)"></i></div>
-   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin. Karar, EMA 9/21 + momentum + hacim onayıyla verilir; tek modül değil, 27 modülün oyları toplanır.</div>`;
+   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin. Karar, EMA 9/21 + momentum + hacim onayıyla verilir; tek modül değil, 44 modülün oyları toplanır.</div>`;
   const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||5);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);
