@@ -49,4 +49,5 @@ jobs:
           git config user.email "evin-bot@users.noreply.github.com"
           git add state_g20v.json
           git diff --cached --quiet || git commit -m "Bot: state_g20v.json guncelle"
+          git pull --rebase
           git push
