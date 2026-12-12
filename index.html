@@ -234,7 +234,7 @@ tr[data-sym]{cursor:pointer}
    <div class="cardhead"><div class="heading">◆ SIGNAL DECISION · KARAR AĞIRLIKLARI</div><div class="sub">sinyal dağılımından hesaplanır</div></div>
    <div class="sidepad" id="decisionBox"></div>
   </div>
-  <div class="card"><div class="cardhead"><div class="heading">◆ OPEN POSITIONS · AÇIK İŞLEMLER</div><div class="sub" id="positionSummary">0 işlem</div></div><div class="scroll"><table><thead><tr><th>COIN</th><th>YÖN</th><th>GİRİŞ</th><th>SON</th><th>MARJİN</th><th>K/Z %</th><th>K/Z $</th></tr></thead><tbody id="positions"><tr><td colspan="7" class="empty">Veri bekleniyor</td></tr></tbody></table></div><div id="posBars" style="padding:0 13px 12px"></div></div>
+  <div class="card"><div class="cardhead"><div class="heading">◆ OPEN POSITIONS · AÇIK İŞLEMLER</div><div class="sub" id="positionSummary">0 işlem</div></div><div class="scroll"><table><thead><tr><th>COIN</th><th>YÖN</th><th>GİRİŞ</th><th>SON</th><th>MARJİN</th><th>SÜRE</th><th>K/Z %</th><th>K/Z $</th></tr></thead><tbody id="positions"><tr><td colspan="8" class="empty">Veri bekleniyor</td></tr></tbody></table></div><div id="posBars" style="padding:0 13px 12px"></div></div>
   <div class="card"><div class="cardhead"><div class="heading">◆ EXECUTION TAPE · TRADE TAPE</div><div class="sub">kapanan işlemler + canlı feed</div></div><div class="logs" id="logs"><div class="empty">Kayıt bekleniyor…</div></div></div>
  </section>
  <aside>
@@ -497,6 +497,13 @@ function renderPerfExtra(d){
  const row=(t,val,c)=>`<div class="coin"><span>${t}</span><b class="${c||''}">${val}</b></div>`;
  el.innerHTML=row('Ortalama kazanç',w.length?m(sw/w.length):'—','green')+row('Ortalama kayıp',l.length?m(-sl/l.length):'—','red')+row('En iyi işlem',w.length?m(Math.max(...w)):'—','green')+row('En kötü işlem',l.length?m(Math.min(...l)):'—','red')+row('Kâr faktörü',sl?(sw/sl).toFixed(2):(sw?'∞':'—'))+`<div class="muted" style="padding-top:8px">Son ${v.length} kapanan işlemden</div>`;
 }
+function holdFmt(p){
+  const t=+p.opened_at_ms||Date.parse(p.opened_at||'');
+  if(!t||!isFinite(t)) return '—';
+  const m=Math.max(0,Math.floor((Date.now()-t)/60000));
+  const h=Math.floor(m/60);
+  return h>0?h+' sa '+(m%60)+' dk':m+' dk';
+}
 function renderPosBars(d){
   const el=$('posBars'); if(!el) return;
   const pos=d.open_positions||[];
@@ -505,7 +512,7 @@ function renderPosBars(d){
     const sl=+p.stop_loss, en=+p.entry, tp=+p.take_profit, cur=+p.current_price;
     const lo=Math.min(sl,tp), hi=Math.max(sl,tp), rg=(hi-lo)||1;
     const pc=v=>Math.max(0,Math.min(100,(v-lo)/rg*100));
-    return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;justify-content:space-between;font-size:11px"><b>${esc(p.symbol)} ${esc(p.direction)}</b><span class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)} (%${Number(p.unrealized_pnl_pct||0).toFixed(2)})</span></div>
+    return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;justify-content:space-between;font-size:11px"><b>${esc(p.symbol)} ${esc(p.direction)}</b> <span style="color:var(--muted);font-weight:400">· ${holdFmt(p)} / 48 sa</span><span class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)} (%${Number(p.unrealized_pnl_pct||0).toFixed(2)})</span></div>
     <div style="position:relative;height:8px;border-radius:4px;background:#e6eaee;margin-top:7px"><i style="position:absolute;left:0;top:0;bottom:0;width:${pc(en)}%;background:#2563eb;border-radius:4px 0 0 4px"></i><i style="position:absolute;left:${pc(en)}%;top:-3px;width:2px;height:14px;background:#17212b"></i><i style="position:absolute;left:${pc(cur)}%;top:-3px;width:2px;height:14px;background:#079b70"></i></div>
     <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:5px"><span>SL ${priceFmt(sl)}</span><span>Giriş ${priceFmt(en)}</span><span>Son ${priceFmt(cur)}</span><span>TP ${priceFmt(tp)}</span></div></div>`;
   }).join('');
@@ -899,8 +906,8 @@ function render(d){
   $('historycount').textContent=(d.recent_trades||[]).length+' kayıt';
   $('positions').innerHTML=pos.length?pos.map(p=>{
     let profit=+p.unrealized_pnl||0,side=(p.direction||'').toUpperCase();
-    return `<tr data-sym="${esc(p.symbol)}"><td><b>${esc(p.symbol)}</b></td><td class="${side==='LONG'?'green':'red'}">${side}</td><td>${priceFmt(p.entry)}</td><td>${priceFmt(p.current_price)}</td><td>${money(p.margin)}</td><td class="${(+p.unrealized_pnl_pct||0)>=0?'green':'red'}">${pct(p.unrealized_pnl_pct)}</td><td class="${profit>=0?'green':'red'}">${money(profit)}</td></tr>`;
-  }).join(''):'<tr><td colspan="7" class="empty">Şu anda açık pozisyon yok.</td></tr>';
+    return `<tr data-sym="${esc(p.symbol)}"><td><b>${esc(p.symbol)}</b></td><td class="${side==='LONG'?'green':'red'}">${side}</td><td>${priceFmt(p.entry)}</td><td>${priceFmt(p.current_price)}</td><td>${money(p.margin)}</td><td>${holdFmt(p)}</td><td class="${(+p.unrealized_pnl_pct||0)>=0?'green':'red'}">${pct(p.unrealized_pnl_pct)}</td><td class="${profit>=0?'green':'red'}">${money(profit)}</td></tr>`;
+  }).join(''):'<tr><td colspan="8" class="empty">Şu anda açık pozisyon yok.</td></tr>';
   const trades=d.recent_trades||[];
   const feedRows=(d.feed||[]).slice(0,10).map(f=>`<div class="log"><span class="logtime">—</span><b class="action muted">INFO</b><b>SYSTEM</b><span class="muted">${esc(f)}</span></div>`).join('');
   const tradeRows=trades.slice(0,80).map(t=>{
