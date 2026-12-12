@@ -61,6 +61,7 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -106,7 +107,10 @@ STATE_FILENAME = "state_g20v.json"
 # ENTRY_MAX_AGE_MIN dakika icinde acilir; ayrica sembol basina
 # "bu candle_ts ile girdim" kaydi (state["entered_candles"]) tutulur,
 # ayni mumla ikinci giris (pozisyon kapansa bile) engellenir.
-ENTRY_MAX_AGE_MIN = 15
+# Sinir 25 dk: cron :07/:17'de calisiyor + GitHub gecikmesi olabilir;
+# 15 dk cok sikiydi (:17 turu hic giremiyor, :07 gecikirse o saat
+# tamamen kaciyordu). 25 dk iki turu da kapsar.
+ENTRY_MAX_AGE_MIN = 25
 CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
 
 # Evren / tarama
@@ -188,10 +192,40 @@ def log(msg: str) -> None:
 
 
 # --- OKX public API ----------------------------------------------------
+# Rubik (OI / long-short / taker) endpoint'leri OKX'te hiz sinirli.
+# 8 paralel iscide 20 coin x 3 cagri 429 uretiyor, bu yuzden
+# oi_change_pct / long_short / taker doluluk orani dusuyordu. Cozum:
+# endpoint basina en az RUBIK_MIN_INTERVAL sn aralik (yuva kilit
+# altinda rezerve edilir, bekleme kilit disinda yapilir) + 429'da
+# bir kez tekrar. Rubik-disi istekler etkilenmez.
+RUBIK_MIN_INTERVAL = 0.45
+_RUBIK_LOCK = threading.Lock()
+_RUBIK_NEXT: dict[str, float] = {}
+
+
+def _rubik_throttle(path: str) -> None:
+    """Bu rubik endpoint'i icin bir sonraki istek yuvasini rezerve et
+    ve gerekirse yuvaya kadar bekle. Kilit sadece rezervasyon
+    sirasinda tutulur, beklerken tutulmaz (thread-safe)."""
+    with _RUBIK_LOCK:
+        now = time.time()
+        slot = max(now, _RUBIK_NEXT.get(path, 0.0))
+        _RUBIK_NEXT[path] = slot + RUBIK_MIN_INTERVAL
+    if slot > now:
+        time.sleep(slot - now)
+
+
 def okx_get(path: str, params: dict | None = None) -> dict:
     """OKX public GET. API key gerekmez. Hata olursa exception firlatir."""
     url = BASE_URL + path
+    is_rubik = path.startswith("/api/v5/rubik/")
+    if is_rubik:
+        _rubik_throttle(path)
     r = requests.get(url, params=params or {}, timeout=TIMEOUT)
+    if is_rubik and r.status_code == 429:
+        time.sleep(1.0)
+        _rubik_throttle(path)
+        r = requests.get(url, params=params or {}, timeout=TIMEOUT)
     r.raise_for_status()
     data = r.json()
     if data.get("code") != "0":
