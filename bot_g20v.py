@@ -127,7 +127,7 @@ UNIVERSE_REFRESH_MINUTES = 60
 # top 20 bile 2 pencerede kaybetti (PF en fazla 1,21) — saglam kenar
 # degil, en az kotu secenek; sanal ileri test devam ediyor.
 # NON_CRYPTO_BLOCKLIST: backtest_liq1_result.json
-# p*_universe.non_crypto_blocked birlesimi (144 sembol) — hisse/ETF/
+# p*_universe.non_crypto_blocked birlesimi (147 sembol) — hisse/ETF/
 # emtia/forex perpetual'lari. Bloklistteki coinler izleme listesine
 # duser, yeni giris alamaz. ACIK POZISYONLAR bu filtreye takilmaz:
 # run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/TP/
@@ -135,6 +135,7 @@ UNIVERSE_REFRESH_MINUTES = 60
 # yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
 UNIVERSE_TOP_N = 20
 NON_CRYPTO_BLOCKLIST = frozenset({
+    "SPCX-USDT-SWAP", "SNXX-USDT-SWAP", "MINIMAX-USDT-SWAP",  # 2026-12-12 denetim: hisse/ETF, bloklistte eksikti
     "AAOI-USDT-SWAP", "AAPL-USDT-SWAP", "ADBE-USDT-SWAP", "AEHR-USDT-SWAP",
     "AMAT-USDT-SWAP", "AMC-USDT-SWAP", "AMD-USDT-SWAP", "AMZN-USDT-SWAP",
     "ANTHROPIC-USDT-SWAP", "APLD-USDT-SWAP", "APP-USDT-SWAP", "ARM-USDT-SWAP",
