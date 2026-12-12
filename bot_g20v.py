@@ -97,6 +97,18 @@ GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
 STATE_FILENAME = "state_g20v.json"
 
+# Giris tazeligi (2026-12-12 duzeltme paketi): kirilim sinyali son
+# kapanmis 1H mumuna bagli ve bot saatte ~6 kez calisiyor. Sinyal o
+# saat boyunca LONG/SHORT kaliyor; pozisyon kapanirsa ayni mumun
+# sinyaliyle yeniden girilebiliyor ve giris kirilimdan 57 dk sonra
+# (fiyat coktan kacmisken) olabiliyordu — backtest bunu yapmiyordu.
+# Cozum: yeni giris sadece sinyal mumu kapanisindan en fazla
+# ENTRY_MAX_AGE_MIN dakika icinde acilir; ayrica sembol basina
+# "bu candle_ts ile girdim" kaydi (state["entered_candles"]) tutulur,
+# ayni mumla ikinci giris (pozisyon kapansa bile) engellenir.
+ENTRY_MAX_AGE_MIN = 15
+CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
+
 # Evren / tarama
 TRADABLE_MIN_VOL_USDT_24H = 1_000_000.0
 NEW_LISTING_DAYS = 7
@@ -960,6 +972,11 @@ def default_state() -> dict:
             "realized_pnl": 0.0,
         },
         "signals": {},
+        # Giris kaydi: sembol -> giris yapilan sinyal mumunun candle_ts'i.
+        # Ayni 1H mumuyla ikinci girisi engeller (pozisyon kapansa bile).
+        # Eski kayitlar her tur budanir (2 saatten eski mum zaten
+        # yas sinirina takilir, kayda gerek kalmaz).
+        "entered_candles": {},
         # Kapanis yoneticisi (close_position modulu): her tur calisir,
         # kontrol edilen pozisyon sayisi + kapanis nedenleri gercek veridir.
         "close_manager": {"checked": 0, "closed": 0, "reasons": {}, "updated_at": None},
@@ -1023,7 +1040,8 @@ def load_state(path: Path) -> dict:
             for k, v in base["lifetime"].items():
                 st["lifetime"].setdefault(k, v)
             for key, default in (("open_positions", []), ("recent_trades", []),
-                                 ("signals", {}), ("market", []), ("feed", [])):
+                                 ("signals", {}), ("entered_candles", {}),
+                                 ("market", []), ("feed", [])):
                 if not isinstance(st.get(key), type(default)):
                     st[key] = default.copy()
             if not isinstance(st.get("risk"), dict):
@@ -1120,6 +1138,40 @@ def check_daily_reset(state: dict) -> None:
 
 
 # --- Pozisyon yonetimi ----------------------------------------------------
+def entry_guard(state: dict, symbol: str, sig: dict,
+                now_ms: int | None = None) -> tuple[bool, str]:
+    """Yeni giris tazelik kontrolu (2026-12-12 duzeltme paketi).
+
+    Sinyal son kapanmis 1H mumuna bagli; bot saatte ~6 kez calistigi
+    icin ayni sinyal saat boyunca gecerli gorunur. Iki kural:
+      1) Yas siniri: giris, sinyal mumu kapanisindan en fazla
+         ENTRY_MAX_AGE_MIN dakika icinde acilabilir. Daha eskiyse
+         fiyat coktan kacmistir (backtest kirilim kapanisinda girer).
+      2) Ayni mumla ikinci giris yok: state["entered_candles"]'da
+         sembol icin bu candle_ts kayitliysa (pozisyon kapansa bile)
+         tekrar girilmez.
+    Donus: (izin_var_mi, sebep). candle_ts yoksa giris engellenir
+    (analyse() her zaman yazar; yoksa tazelik dogrulanamaz)."""
+    candle_ts = sig.get("candle_ts")
+    if not candle_ts:
+        return False, "candle_ts yok, sinyal tazeligi dogrulanamadi"
+    try:
+        candle_ts = int(candle_ts)
+    except (TypeError, ValueError):
+        return False, f"candle_ts gecersiz ({candle_ts!r})"
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    close_ms = candle_ts + CANDLE_1H_MS
+    age_min = (now_ms - close_ms) / 60_000
+    if age_min > ENTRY_MAX_AGE_MIN:
+        return False, (f"sinyal mumu eski (kapanistan {age_min:.0f} dk gecti, "
+                       f"sinir {ENTRY_MAX_AGE_MIN} dk)")
+    entered = state.get("entered_candles") or {}
+    if int(entered.get(symbol) or 0) == candle_ts:
+        return False, "bu 1H mumuyla zaten giris yapildi (tekrar giris engellendi)"
+    return True, ""
+
+
 def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict | None:
     equity = state.get("equity", START_BALANCE)
     entry = signal["price"]
@@ -1356,11 +1408,20 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     for inst_id in open_ids:
         try:
             ticker = fetch_ticker(inst_id)
-            candles = fetch_candles(inst_id, limit=20, bar="1m")
-            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
-            # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
+            # SL/TP dokunusu icin 1m mum araligi pozisyon yasina gore
+            # olceklenir: sadece son 20 dk bakilirsa cron gecikmesinde
+            # (GitHub cron'u 10-20 dk gecikebiliyor) aradaki dokunuslar
+            # kaciyordu. Limit = pozisyon yasi + 30 dk tampon, en az 20,
+            # en cok 300 (OKX /market/candles ust siniri). Pozisyon
+            # oncesi mumlar asagidaki post_entry filtresine takilir,
+            # genis aralik yanlis kapanmaya yol acmaz.
             opened_ms = min(int(p.get("opened_at_ms", 0))
                             for p in state["open_positions"] if p["instId"] == inst_id)
+            age_min = max(0.0, (time.time() * 1000 - opened_ms) / 60_000)
+            candle_limit = min(300, max(20, int(age_min) + 30))
+            candles = fetch_candles(inst_id, limit=candle_limit, bar="1m")
+            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
+            # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
             post_entry = [c for c in candles if c["ts"] >= opened_ms]
             high = max((c["high"] for c in post_entry), default=ticker["last"])
             low = min((c["low"] for c in post_entry), default=ticker["last"])
@@ -1445,6 +1506,22 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             for sym, extra in ex.map(_extra, scanned):
                 if extra:
                     state["signals"].setdefault(sym, {}).update(extra)
+    # Bayat sinyal temizligi (2026-12-12): evren top 20'ye daraldiktan
+    # sonra state["signals"] eski 250+ coini tutmaya devam ediyordu;
+    # panel modul oylari bayat kayitlardan hesaplaniyordu. Her turda
+    # sinyaller tradable (ilk 20) + acik pozisyon sembolleriyle
+    # sinirlanir. Acik pozisyon sembollerinin kaydi korunur (panelde
+    # pozisyon coinleri gorunmeye devam etsin diye).
+    keep_syms = {c["symbol"] for c in tradable}
+    keep_syms |= {p["symbol"] for p in state["open_positions"]}
+    state["signals"] = {s: v for s, v in state.get("signals", {}).items()
+                        if s in keep_syms}
+    # Giris kaydi budama: 2 saatten eski mum zaten yas sinirina
+    # takilir; kaydi tutmaya gerek yok, state sismesin.
+    entered = state.setdefault("entered_candles", {})
+    cutoff_ms = int(time.time() * 1000) - 2 * CANDLE_1H_MS
+    state["entered_candles"] = {s: ts for s, ts in entered.items()
+                                if int(ts or 0) >= cutoff_ms}
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(state.get("signals", {}))
 
@@ -1478,6 +1555,15 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 continue
             if any(p["symbol"] == sym for p in state["open_positions"]):
                 continue
+            # Giris tazeligi: sinyal mumu kapanisindan 15 dk gectiyse
+            # veya bu mumla zaten girildiyse girme (ayni sinyalden
+            # tekrar giris / gec giris engeli).
+            guard_ok, guard_why = entry_guard(state, sym, sig)
+            if not guard_ok:
+                sig["filtered"] = True
+                sig["filter_reason"] = f"GIRIS TAZELIGI: {guard_why}"
+                log(f"  {sym} {sig['signal']} engellendi: {guard_why}")
+                continue
             # Gunluk kapilar — sadece yeni islem acarken. Kapi kapaliysa
             # sinyal engellenir (filtered / filter_reason ile isaretlenir);
             # acik pozisyonlar yonetilmeye devam eder.
@@ -1507,6 +1593,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                     entry_sig["price"] = ticker["last"]
                     if open_position(state, sym, coin["instId"], entry_sig):
                         opened += 1
+                        # Bu mumla girildi: pozisyon kapansa bile ayni
+                        # 1H sinyalinden ikinci giris yapilmasin.
+                        state.setdefault("entered_candles", {})[sym] = int(sig["candle_ts"])
                 except Exception as e:  # noqa: BLE001
                     log(f"  {sym}: guncel giris fiyati alinamadi, islem acilmadi: {e}")
         if opened == 0:
