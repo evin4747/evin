@@ -25,5 +25,15 @@ jobs:
           git add data/orderbook_snapshots.jsonl
           git diff --cached --quiet && echo "Degisiklik yok" && exit 0
           git commit -m "OB: snapshot"
-          git pull --rebase
-          git push
+          # Push yarisi: bot ayni anda push ederse reddedilebilir.
+          # 3 deneme: her seferinde pull --rebase + push, arada bekle.
+          for i in 1 2 3; do
+            if git pull --rebase && git push; then
+              echo "Push basarili (deneme $i)"
+              exit 0
+            fi
+            echo "Push deneme $i basarisiz, 5 sn bekleyip tekrar..."
+            sleep 5
+          done
+          echo "HATA: 3 denemede de push yapilamadi"
+          exit 1
