@@ -57,6 +57,52 @@ DEFAULT_WORKERS = 8
 TRADABLE_MIN_VOL_USDT_24H = 1_000_000
 NEW_LISTING_DAYS = 7
 
+# Kripto-disi bloklist (2026-12-12 duzeltme paketi): bot_g20v.py'deki
+# NON_CRYPTO_BLOCKLIST'in birebir kopyasi (144 sembol, backtest_liq1
+# sonucu). Hisse/ETF/emtia/forex perpetual'lari (TSLA, XAU, SOXL...)
+# en likit 30'a girip order book verisini kirletiyordu; toplayici
+# artik en likit 30 KRIPTO coini alir. Bot tarafinda liste degisirse
+# burasi da guncellenmeli.
+NON_CRYPTO_BLOCKLIST = frozenset({
+    "AAOI-USDT-SWAP", "AAPL-USDT-SWAP", "ADBE-USDT-SWAP", "AEHR-USDT-SWAP",
+    "AMAT-USDT-SWAP", "AMC-USDT-SWAP", "AMD-USDT-SWAP", "AMZN-USDT-SWAP",
+    "ANTHROPIC-USDT-SWAP", "APLD-USDT-SWAP", "APP-USDT-SWAP", "ARM-USDT-SWAP",
+    "ASML-USDT-SWAP", "AVGO-USDT-SWAP", "BILL-USDT-SWAP", "BMNR-USDT-SWAP",
+    "BRKB-USDT-SWAP", "BZ-USDT-SWAP", "CIEN-USDT-SWAP", "CL-USDT-SWAP",
+    "COHR-USDT-SWAP", "COIN-USDT-SWAP", "COST-USDT-SWAP", "CRCL-USDT-SWAP",
+    "CRDO-USDT-SWAP", "CRM-USDT-SWAP", "CRWD-USDT-SWAP", "CRWV-USDT-SWAP",
+    "CSCO-USDT-SWAP", "CSOPSAMSUNG2L-USDT-SWAP", "CSOPSKHYNIX2L-USDT-SWAP",
+    "CVX-USDT-SWAP", "CXMT-USDT-SWAP", "DELL-USDT-SWAP", "DKNG-USDT-SWAP",
+    "EWJ-USDT-SWAP", "EWY-USDT-SWAP", "EWZ-USDT-SWAP", "F-USDT-SWAP",
+    "GEV-USDT-SWAP", "GLW-USDT-SWAP", "GME-USDT-SWAP", "GOOGL-USDT-SWAP",
+    "GPRO-USDT-SWAP", "GPS-USDT-SWAP", "HIMS-USDT-SWAP", "HOOD-USDT-SWAP",
+    "HPE-USDT-SWAP", "HYUNDAI-USDT-SWAP", "IBM-USDT-SWAP", "INTC-USDT-SWAP",
+    "IONQ-USDT-SWAP", "IREN-USDT-SWAP", "ISRG-USDT-SWAP", "IWM-USDT-SWAP",
+    "JNJ-USDT-SWAP", "JP225-USDT-SWAP", "KIOXIA-USDT-SWAP", "KLAC-USDT-SWAP",
+    "KO-USDT-SWAP", "KR200-USDT-SWAP", "LLY-USDT-SWAP", "LRCX-USDT-SWAP",
+    "LUNR-USDT-SWAP", "MARA-USDT-SWAP", "META-USDT-SWAP", "MRK-USDT-SWAP",
+    "MRNA-USDT-SWAP", "MRVL-USDT-SWAP", "MSFT-USDT-SWAP", "MSTR-USDT-SWAP",
+    "MU-USDT-SWAP", "NBIS-USDT-SWAP", "NET-USDT-SWAP", "NFLX-USDT-SWAP",
+    "NG-USDT-SWAP", "NOK-USDT-SWAP", "NOW-USDT-SWAP", "NVDA-USDT-SWAP",
+    "NVDL-USDT-SWAP", "OKTA-USDT-SWAP", "OL-USDT-SWAP", "ON-USDT-SWAP",
+    "OPENAI-USDT-SWAP", "ORCL-USDT-SWAP", "OSCR-USDT-SWAP", "OUST-USDT-SWAP",
+    "PLTR-USDT-SWAP", "POPMART-USDT-SWAP", "PYPL-USDT-SWAP", "QCOM-USDT-SWAP",
+    "QQQ-USDT-SWAP", "RDDT-USDT-SWAP", "RDW-USDT-SWAP", "RIOT-USDT-SWAP",
+    "RIVN-USDT-SWAP", "RKLB-USDT-SWAP", "ROK-USDT-SWAP", "SAMSUNG-USDT-SWAP",
+    "SHEIN-USDT-SWAP", "SHOP-USDT-SWAP", "SKHY-USDT-SWAP", "SKHYNIX-USDT-SWAP",
+    "SMCI-USDT-SWAP", "SMH-USDT-SWAP", "SNDK-USDT-SWAP", "SNOW-USDT-SWAP",
+    "SOFTBANK-USDT-SWAP", "SONY-USDT-SWAP", "SOXL-USDT-SWAP", "SOXS-USDT-SWAP",
+    "SPX-USDT-SWAP", "SPY-USDT-SWAP", "SQQQ-USDT-SWAP", "TER-USDT-SWAP",
+    "TMF-USDT-SWAP", "TQQQ-USDT-SWAP", "TSEM-USDT-SWAP", "TSLA-USDT-SWAP",
+    "TSLL-USDT-SWAP", "TSM-USDT-SWAP", "TTMI-USDT-SWAP", "TTWO-USDT-SWAP",
+    "TWLO-USDT-SWAP", "UNH-USDT-SWAP", "URNM-USDT-SWAP", "US100-USDT-SWAP",
+    "US500-USDT-SWAP", "USO-USDT-SWAP", "UVXY-USDT-SWAP", "WDC-USDT-SWAP",
+    "WMT-USDT-SWAP", "XAG-USDT-SWAP", "XAU-USDT-SWAP", "XBI-USDT-SWAP",
+    "XCU-USDT-SWAP", "XIAOMI-USDT-SWAP", "XLE-USDT-SWAP", "XOM-USDT-SWAP",
+    "XPD-USDT-SWAP", "XPT-USDT-SWAP", "ZHIPU-USDT-SWAP", "ZHONGJI-USDT-SWAP",
+    "ZM-USDT-SWAP",
+})
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -78,7 +124,7 @@ def okx_get(path: str, params: dict | None = None) -> dict:
 
 
 def fetch_top_coins(n: int) -> list[dict]:
-    """24s USDT hacmine gore en likit n coin (live + hacim >= 1M + 7 gunden eski)."""
+    """24s USDT hacmine gore en likit n KRIPTO coin (live + hacim >= 1M + 7 gunden eski; kripto-disi bloklist haric)."""
     inst = okx_get("/api/v5/public/instruments", {"instType": "SWAP"})["data"]
     inst_by_id = {x["instId"]: x for x in inst}
     tickers = okx_get("/api/v5/market/tickers", {"instType": "SWAP"})["data"]
@@ -88,6 +134,8 @@ def fetch_top_coins(n: int) -> list[dict]:
     for t in tickers:
         inst_id = t.get("instId", "")
         if not inst_id.endswith("-USDT-SWAP"):
+            continue
+        if inst_id in NON_CRYPTO_BLOCKLIST:
             continue
         symbol = inst_id.replace("-USDT-SWAP", "")
         try:
