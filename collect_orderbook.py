@@ -58,12 +58,13 @@ TRADABLE_MIN_VOL_USDT_24H = 1_000_000
 NEW_LISTING_DAYS = 7
 
 # Kripto-disi bloklist (2026-12-12 duzeltme paketi): bot_g20v.py'deki
-# NON_CRYPTO_BLOCKLIST'in birebir kopyasi (144 sembol, backtest_liq1
+# NON_CRYPTO_BLOCKLIST'in birebir kopyasi (147 sembol, backtest_liq1
 # sonucu). Hisse/ETF/emtia/forex perpetual'lari (TSLA, XAU, SOXL...)
 # en likit 30'a girip order book verisini kirletiyordu; toplayici
 # artik en likit 30 KRIPTO coini alir. Bot tarafinda liste degisirse
 # burasi da guncellenmeli.
 NON_CRYPTO_BLOCKLIST = frozenset({
+    "SPCX-USDT-SWAP", "SNXX-USDT-SWAP", "MINIMAX-USDT-SWAP",  # 2026-12-12 denetim: hisse/ETF, bloklistte eksikti
     "AAOI-USDT-SWAP", "AAPL-USDT-SWAP", "ADBE-USDT-SWAP", "AEHR-USDT-SWAP",
     "AMAT-USDT-SWAP", "AMC-USDT-SWAP", "AMD-USDT-SWAP", "AMZN-USDT-SWAP",
     "ANTHROPIC-USDT-SWAP", "APLD-USDT-SWAP", "APP-USDT-SWAP", "ARM-USDT-SWAP",
