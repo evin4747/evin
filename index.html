@@ -137,7 +137,7 @@ tr[data-sym]{cursor:pointer}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(7,155,112,.55)}70%{box-shadow:0 0 0 9px rgba(7,155,112,0)}100%{box-shadow:0 0 0 0 rgba(7,155,112,0)}}
 .livebadge{background:#079b70;color:#fff;border-radius:20px;padding:4px 10px;font-size:10px;font-weight:800;letter-spacing:1px}
 @media(max-width:1100px){.grid3{grid-template-columns:1fr 1fr}.grid3>.card:last-child{grid-column:1/-1}.capital b{font-size:22px}}
-@media(max-width:850px){.grid2{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.pnl-big{font-size:32px}.capital{border-left:0;padding-left:0}.capital b{font-size:22px}.log{grid-template-columns:44px 46px 54px minmax(0,1fr);gap:5px;font-size:9px}.scroll th,.scroll td{padding:8px 5px;font-size:11px}}
+@media(max-width:850px){.grid2{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.pnl-big{font-size:32px}.capital{border-left:0;padding-left:0}.capital b{font-size:22px}.log{grid-template-columns:44px 46px 54px minmax(0,1fr);gap:5px;font-size:9px}.scroll th,.scroll td{padding:8px 3px;font-size:10.5px}}
 </style>
 </head>
 <body>
@@ -501,8 +501,7 @@ function holdFmt(p){
   const t=+p.opened_at_ms||Date.parse(p.opened_at||'');
   if(!t||!isFinite(t)) return '—';
   const m=Math.max(0,Math.floor((Date.now()-t)/60000));
-  const h=Math.floor(m/60);
-  return h>0?h+' sa '+(m%60)+' dk':m+' dk';
+  return Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
 }
 function renderPosBars(d){
   const el=$('posBars'); if(!el) return;
@@ -512,7 +511,7 @@ function renderPosBars(d){
     const sl=+p.stop_loss, en=+p.entry, tp=+p.take_profit, cur=+p.current_price;
     const lo=Math.min(sl,tp), hi=Math.max(sl,tp), rg=(hi-lo)||1;
     const pc=v=>Math.max(0,Math.min(100,(v-lo)/rg*100));
-    return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;justify-content:space-between;font-size:11px"><b>${esc(p.symbol)} ${esc(p.direction)}</b> <span style="color:var(--muted);font-weight:400">· ${holdFmt(p)} / 48 sa</span><span class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)} (%${Number(p.unrealized_pnl_pct||0).toFixed(2)})</span></div>
+    return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;font-size:11px"><b>${esc(p.symbol)} ${esc(p.direction)}</b> <span style="color:var(--muted);font-weight:400">· ${holdFmt(p)} / 48 sa</span><span class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)} (%${Number(p.unrealized_pnl_pct||0).toFixed(2)})</span></div>
     <div style="position:relative;height:8px;border-radius:4px;background:#e6eaee;margin-top:7px"><i style="position:absolute;left:0;top:0;bottom:0;width:${pc(en)}%;background:#2563eb;border-radius:4px 0 0 4px"></i><i style="position:absolute;left:${pc(en)}%;top:-3px;width:2px;height:14px;background:#17212b"></i><i style="position:absolute;left:${pc(cur)}%;top:-3px;width:2px;height:14px;background:#079b70"></i></div>
     <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:5px"><span>SL ${priceFmt(sl)}</span><span>Giriş ${priceFmt(en)}</span><span>Son ${priceFmt(cur)}</span><span>TP ${priceFmt(tp)}</span></div></div>`;
   }).join('');
