@@ -40,8 +40,10 @@ jobs:
       - name: Botu bir tur calistir (tam tarama)
         # bot_g20v.py repo'daki state_g20v.json'u yukleyip korur (load_state),
         # sifirdan baslamaz: bakiye, acik pozisyonlar ve gecmis korunur.
-        # 12 grup x 20 coin = tam evren taramasi.
-        run: python3 bot_g20v.py --once --scan-batches 12
+        # Evren top 20 kripto coin (likidite filtresi): tek grup = tam tarama.
+        # --scan-batches 1: ayni 20 coini tekrar tekrar tarama (rubik 429'unu
+        # onler); eskiden 12 idi, evren daralinca ayni coinler 12 kez cekiliyordu.
+        run: python3 bot_g20v.py --once --scan-batches 1
 
       - name: state_g20v.json degistiyse repoya yaz
         run: |
@@ -49,5 +51,15 @@ jobs:
           git config user.email "evin-bot@users.noreply.github.com"
           git add state_g20v.json
           git diff --cached --quiet || git commit -m "Bot: state_g20v.json guncelle"
-          git pull --rebase
-          git push
+          # Push yarisi: collector ayni anda push ederse reddedilebilir.
+          # 3 deneme: her seferinde pull --rebase + push, arada bekle.
+          for i in 1 2 3; do
+            if git pull --rebase && git push; then
+              echo "Push basarili (deneme $i)"
+              exit 0
+            fi
+            echo "Push deneme $i basarisiz, 5 sn bekleyip tekrar..."
+            sleep 5
+          done
+          echo "HATA: 3 denemede de push yapilamadi"
+          exit 1
