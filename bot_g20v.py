@@ -284,6 +284,15 @@ def fetch_universe() -> list[dict]:
     """
     inst = okx_get("/api/v5/public/instruments", {"instType": "SWAP"})["data"]
     inst_by_id = {x["instId"]: x for x in inst}
+    # 2026-12-13 denetim: sabit bloklist yetmiyor. Hacim siniri kalkinca
+    # dusuk hacimli hisse/ETF perplari (TEAM, KUAISHOU, TENCENT, PANW,
+    # JPM...) evrene girdi, ikisi islem bile acti. OKX instruments
+    # cevabinda instCategory var: "1" = Crypto, digerleri hisse/emtia/
+    # forex vb. (OKX API changelog 2026-02-12). Artik sadece
+    # instCategory == "1" isleme uygun; bloklist yedek olarak kalir.
+    # Alan hic gelmezse (API degisikligi) eski bloklist davranisina
+    # donulur, evren bosalmaz.
+    has_category = any(str(x.get("instCategory") or "") for x in inst)
     tickers = okx_get("/api/v5/market/tickers", {"instType": "SWAP"})["data"]
 
     now_ms = int(time.time() * 1000)
@@ -312,10 +321,12 @@ def fetch_universe() -> list[dict]:
                 newly_listed = age_days < NEW_LISTING_DAYS
             except (TypeError, ValueError):
                 age_days = None
+        inst_category = str(info.get("instCategory") or "")
         liquid = (
             state == "live"
             and vol_usdt >= TRADABLE_MIN_VOL_USDT_24H
             and not newly_listed
+            and (not has_category or inst_category == "1")
         )
         coins.append({
             "symbol": symbol,
@@ -323,6 +334,7 @@ def fetch_universe() -> list[dict]:
             "price": last,
             "vol_usdt_24h": round(vol_usdt, 2),
             "state": state,
+            "inst_category": inst_category,
             "age_days": round(age_days, 1) if age_days is not None else None,
             "newly_listed": newly_listed,
             "liquid": liquid,
@@ -1431,7 +1443,10 @@ def refresh_universe(state: dict) -> list[dict]:
     u["watchlist"] = len(watchlist)
     u["top_n"] = UNIVERSE_TOP_N
     u["non_crypto_blocked"] = len([c for c in coins
-                                   if c["instId"] in NON_CRYPTO_BLOCKLIST])
+                                   if c["instId"] in NON_CRYPTO_BLOCKLIST
+                                   or (c.get("inst_category")
+                                       and c["inst_category"] != "1")])
+    u["tradable_min_vol_usdt_24h"] = TRADABLE_MIN_VOL_USDT_24H
     u["last_refresh"] = now_iso()
     n_batches = math.ceil(len(tradable) / max(BATCH_SIZE, 1)) if tradable else 0
     u["total_batches"] = n_batches
