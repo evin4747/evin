@@ -128,6 +128,10 @@ def fetch_top_coins(n: int) -> list[dict]:
     """24s USDT hacmine gore en likit n KRIPTO coin (live + hacim >= 1M + 7 gunden eski; kripto-disi bloklist haric)."""
     inst = okx_get("/api/v5/public/instruments", {"instType": "SWAP"})["data"]
     inst_by_id = {x["instId"]: x for x in inst}
+    # 2026-12-13: sabit bloklist yetmiyor (TEAM/KUAISHOU gibi hisse
+    # perplari eksikti). OKX instCategory: "1" = Crypto; digerleri
+    # disarida. Alan hic gelmezse bloklist davranisina donulur.
+    has_category = any(str(x.get("instCategory") or "") for x in inst)
     tickers = okx_get("/api/v5/market/tickers", {"instType": "SWAP"})["data"]
 
     now_ms = int(time.time() * 1000)
@@ -149,6 +153,8 @@ def fetch_top_coins(n: int) -> list[dict]:
         vol_usdt = last * vol_ccy
         info = inst_by_id.get(inst_id, {})
         if info.get("state") != "live":
+            continue
+        if has_category and str(info.get("instCategory") or "") != "1":
             continue
         if vol_usdt < TRADABLE_MIN_VOL_USDT_24H:
             continue
