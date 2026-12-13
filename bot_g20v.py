@@ -103,13 +103,15 @@ STATE_FILENAME = "state_g20v.json"
 # kac islem olursa olsun; islem +$50 kar gorunce kapansin, -$20 zararda
 # kapansin. Pozisyon limiti Muse'a birakildi: max 20 acik pozisyon,
 # tur basina en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
-# Boyutlandirma: notional, 1.5 ATR'lik hareket ~$50 edecek sekilde
-# secilir (ATR_RISK_USD); boylece +$50 hedefi ~1.5 ATR, -$20 stop
-# ~0.6 ATR olur. TP/SL fiyatlari komisyon dahil NET +$50/-$20 verecek
+# Boyutlandirma (backtest_patron1 sonrasi A tipi): notional, 1.5
+# ATR'lik hareket ~$20 edecek sekilde secilir (ATR_RISK_USD=20);
+# boylece -$20 stop ~1.5 ATR, +$50 hedef ~3.75 ATR olur. B tipi
+# (hedef 1.5 ATR, stop 0.6 ATR) backtestte felaket cikti: dar stop
+# gurultuye takiliyor, ucretler hesabi eritiyor. TP/SL fiyatlari komisyon dahil NET +$50/-$20 verecek
 # sekilde hesaplanir (kapanis PnL'i komisyon sonrasi tam hedef olur).
 TP_USD = 50.0
 SL_USD = 20.0
-ATR_RISK_USD = 50.0
+ATR_RISK_USD = 20.0  # A boyutlandirma: 1.5 ATR hareket = $20 (stop), TP 3.75 ATR
 MAX_ENTRIES_PER_RUN = 10
 STATE_VERSION = "v3-patron"
 
@@ -1254,8 +1256,9 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     if sl_dist <= 0 or entry <= 0:
         log(f"  {symbol}: ATR stop mesafesi yok, islem acilmadi.")
         return None
-    # Patron tasarimi: notional, 1.5 ATR'lik hareket ~ATR_RISK_USD ($50)
-    # edecek sekilde secilir. TP +$50 (~1.5 ATR), SL -$20 (~0.6 ATR).
+    # Patron tasarimi A boyutlandirma: notional, 1.5 ATR'lik hareket
+    # ~ATR_RISK_USD ($20) edecek sekilde secilir. SL -$20 (~1.5 ATR),
+    # TP +$50 (~3.75 ATR).
     effective_risk_pct = sl_dist / entry + FEE_RATE_ROUNDTRIP
     notional = ATR_RISK_USD / effective_risk_pct
     # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
