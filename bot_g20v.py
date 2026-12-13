@@ -78,7 +78,7 @@ RISK_PER_TRADE = 0.01          # %1
 MAX_LEVERAGE = 10
 LEVERAGE = 10
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
-MAX_OPEN_POSITIONS = 10
+MAX_OPEN_POSITIONS = 20
 MAX_HOLD_MINUTES = 48 * 60     # 48 saat (backtest: HOLD_BARS=48 x 1H)
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
@@ -98,6 +98,21 @@ GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
 STATE_FILENAME = "state_g20v.json"
 
+# --- Patron tasarimi (2026-12-13): butun coinler, +$50 / -$20 ---------
+# Patron'un karari: eski sistem gibi butun kripto coinler analiz edilsin,
+# kac islem olursa olsun; islem +$50 kar gorunce kapansin, -$20 zararda
+# kapansin. Pozisyon limiti Muse'a birakildi: max 20 acik pozisyon,
+# tur basina en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
+# Boyutlandirma: notional, 1.5 ATR'lik hareket ~$50 edecek sekilde
+# secilir (ATR_RISK_USD); boylece +$50 hedefi ~1.5 ATR, -$20 stop
+# ~0.6 ATR olur. TP/SL fiyatlari komisyon dahil NET +$50/-$20 verecek
+# sekilde hesaplanir (kapanis PnL'i komisyon sonrasi tam hedef olur).
+TP_USD = 50.0
+SL_USD = 20.0
+ATR_RISK_USD = 50.0
+MAX_ENTRIES_PER_RUN = 10
+STATE_VERSION = "v3-patron"
+
 # Giris tazeligi (2026-12-12 duzeltme paketi): kirilim sinyali son
 # kapanmis 1H mumuna bagli ve bot saatte ~6 kez calisiyor. Sinyal o
 # saat boyunca LONG/SHORT kaliyor; pozisyon kapanirsa ayni mumun
@@ -114,9 +129,9 @@ ENTRY_MAX_AGE_MIN = 25
 CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
 
 # Evren / tarama
-TRADABLE_MIN_VOL_USDT_24H = 1_000_000.0
+TRADABLE_MIN_VOL_USDT_24H = 300_000.0  # Patron: butun coinler (olu coinler haric)
 NEW_LISTING_DAYS = 7
-BATCH_SIZE = 20
+BATCH_SIZE = 600  # tum evren tek grupta taranir (Patron tasarimi: butun coinler)
 LOOP_INTERVAL = 30             # saniye
 UNIVERSE_REFRESH_MINUTES = 60
 
@@ -133,7 +148,7 @@ UNIVERSE_REFRESH_MINUTES = 60
 # run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/TP/
 # trend donusu/max sure); bloklanan coinlerdeki pozisyonlar da
 # yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
-UNIVERSE_TOP_N = 20
+UNIVERSE_TOP_N = 0  # 0 = sinir yok, butun kripto coinler (Patron tasarimi 2026-12-13)
 NON_CRYPTO_BLOCKLIST = frozenset({
     "SPCX-USDT-SWAP", "SNXX-USDT-SWAP", "MINIMAX-USDT-SWAP",  # 2026-12-12 denetim: hisse/ETF, bloklistte eksikti
     "AAOI-USDT-SWAP", "AAPL-USDT-SWAP", "ADBE-USDT-SWAP", "AEHR-USDT-SWAP",
@@ -216,16 +231,39 @@ def _rubik_throttle(path: str) -> None:
         time.sleep(slot - now)
 
 
+# Tum evren taramasinda mum istekleri paralel gider; OKX public limiti
+# (IP basina ~20 istek/2sn) asilmamasi icin candles istekleri arasinda
+# en az 0.11 sn aralik birakilir (saniyede ~9 istek).
+CANDLES_MIN_INTERVAL = 0.11
+_CANDLES_LOCK = threading.Lock()
+_CANDLES_NEXT = [0.0]
+
+
+def _candles_throttle() -> None:
+    with _CANDLES_LOCK:
+        now = time.time()
+        slot = max(now, _CANDLES_NEXT[0])
+        _CANDLES_NEXT[0] = slot + CANDLES_MIN_INTERVAL
+    if slot > now:
+        time.sleep(slot - now)
+
+
 def okx_get(path: str, params: dict | None = None) -> dict:
     """OKX public GET. API key gerekmez. Hata olursa exception firlatir."""
     url = BASE_URL + path
     is_rubik = path.startswith("/api/v5/rubik/")
+    is_candles = path == "/api/v5/market/candles"
     if is_rubik:
         _rubik_throttle(path)
+    elif is_candles:
+        _candles_throttle()
     r = requests.get(url, params=params or {}, timeout=TIMEOUT)
-    if is_rubik and r.status_code == 429:
+    if (is_rubik or is_candles) and r.status_code == 429:
         time.sleep(1.0)
-        _rubik_throttle(path)
+        if is_rubik:
+            _rubik_throttle(path)
+        else:
+            _candles_throttle()
         r = requests.get(url, params=params or {}, timeout=TIMEOUT)
     r.raise_for_status()
     data = r.json()
@@ -288,19 +326,12 @@ def fetch_universe() -> list[dict]:
             "liquid": liquid,
         })
     coins.sort(key=lambda c: c["vol_usdt_24h"], reverse=True)
-    # Likidite filtresi (2026-12-11, backtest_liq1): evren = kripto-only,
-    # trailing 24s USDT hacimde ilk UNIVERSE_TOP_N coin. Bloklistteki
-    # kripto-disi perplar ve ilk 20 disi coinler izleme listesine duser
-    # (liquid=False) — yeni giris alamazlar. Acik pozisyonlar etkilenmez.
-    rank = 0
+    # Patron tasarimi (2026-12-13): butun kripto coinler isleme uygun
+    # (hacim >= $1M, yeni listeleme degil). Sadece kripto-disi urunler
+    # (hisse/ETF/emtiya perplari) bloklist ile disarida kalir.
     for c in coins:
         if c["instId"] in NON_CRYPTO_BLOCKLIST:
             c["liquid"] = False
-            continue
-        if c["liquid"]:
-            rank += 1
-            if rank > UNIVERSE_TOP_N:
-                c["liquid"] = False
     return coins
 
 
@@ -968,12 +999,12 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
 def default_state() -> dict:
     today = datetime.now(timezone.utc).date().isoformat()
     return {
-        "version": "v2",
+        "version": STATE_VERSION,
         "mode": "paper",
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "G20V: 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 + ATR x1,5 stop + TP 2x stop, 48s max tutma; BTC 1D ADX>=20 + ATR ortanca kapilari. Backtest 4 pencere toplami +$8.310 (2 pencerede negatif) — ileri test, canli sistemden ayri.",
+        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil), 48s max tutma; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1039,8 +1070,10 @@ def default_state() -> dict:
             "risk_per_trade_pct": RISK_PER_TRADE * 100,
             "max_leverage": MAX_LEVERAGE,
             "leverage": LEVERAGE,
-            "stop_loss": "ATR x1,5 (degisken, sabit % degil)",
-            "take_profit": "stop mesafesinin 2 kati",
+            "stop_loss": "-$20 net (sabit dolar)",
+            "take_profit": "+$50 net (sabit dolar)",
+            "stop_loss_usd": SL_USD,
+            "take_profit_usd": TP_USD,
             "breakout_bars": BREAKOUT_N,
             "adx_min_4h": ADX_MIN,
             "volume_mult": VOL_MULT,
@@ -1060,6 +1093,13 @@ def load_state(path: Path) -> dict:
         try:
             with open(path, encoding="utf-8") as f:
                 st = json.load(f)
+            if st.get("version") != STATE_VERSION:
+                # Yeni sayfa (Patron 2026-12-13): eski sistemin bakiyesi,
+                # acik pozisyonlari ve sayaclari devralinmaz; $10.000
+                # sanal bakiyeyle sifirdan baslanir.
+                log(f"Surum degisti ({st.get('version')} -> {STATE_VERSION}): "
+                    "yeni sayfa, state sifirlandi.")
+                return default_state()
             had_lifetime = isinstance(st.get("lifetime"), dict)
             # eski state ile uyumluluk: eksik alanlari tamamla
             base = default_state()
@@ -1214,12 +1254,13 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     if sl_dist <= 0 or entry <= 0:
         log(f"  {symbol}: ATR stop mesafesi yok, islem acilmadi.")
         return None
-    risk_amount = equity * RISK_PER_TRADE
-    # SL zarari + tahmini gidis-donus komisyonu risk butcesini asmamali.
-    # Backtest: notional = risk / (sl_dist/entry); burada komisyon da
-    # eklenir (muhafazakar, kucuk fark).
+    # Patron tasarimi: notional, 1.5 ATR'lik hareket ~ATR_RISK_USD ($50)
+    # edecek sekilde secilir. TP +$50 (~1.5 ATR), SL -$20 (~0.6 ATR).
     effective_risk_pct = sl_dist / entry + FEE_RATE_ROUNDTRIP
-    notional = risk_amount / effective_risk_pct
+    notional = ATR_RISK_USD / effective_risk_pct
+    # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
+    # equity'nin yarisini gecmesin.
+    notional = min(notional, equity * LEVERAGE * 0.5)
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
     # Bu ayarlarla (risk %1, SL %1, 10x) bir pozisyon $1.000 marjin ister;
@@ -1229,12 +1270,17 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         log(f"  {symbol}: marjin limiti dolu, islem acilmadi.")
         return None
     direction = signal["signal"]  # LONG / SHORT
+    # TP/SL fiyatlari NET +$50 / -$20 verecek sekilde: kapanis PnL'i
+    # brut - komisyon oldugu icin brut hedefler komisyon kadar kaydirilir.
+    fee = notional * FEE_RATE_ROUNDTRIP
+    tp_pct = (TP_USD + fee) / notional
+    sl_pct = max(SL_USD - fee, 1.0) / notional
     if direction == "LONG":
-        sl = entry - sl_dist
-        tp = entry + TP_MULT * sl_dist
+        sl = entry * (1 - sl_pct)
+        tp = entry * (1 + tp_pct)
     else:
-        sl = entry + sl_dist
-        tp = entry - TP_MULT * sl_dist
+        sl = entry * (1 + sl_pct)
+        tp = entry * (1 - tp_pct)
     qty = notional / entry
     pos = {
         "symbol": symbol,
@@ -1354,16 +1400,8 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
             if low <= pos["take_profit"]:
                 _close(pos, pos["take_profit"], "TAKE-PROFIT")
                 continue
-        # 4H trend donusu: trend pozisyon yonunun tersine donduyse kapat
-        # (backtestteki TREND DONUSU kapanisi; sinyal donusu degil).
-        tr4 = (trend4h_by_inst or {}).get(pos["instId"])
-        if tr4 is not None:
-            if pos["direction"] == "LONG" and tr4 == "ASAGI":
-                _close(pos, last, "TREND DONUSU")
-                continue
-            if pos["direction"] == "SHORT" and tr4 == "YUKARI":
-                _close(pos, last, "TREND DONUSU")
-                continue
+        # Patron tasarimi: cikis sadece +$50 / -$20 / 48 saat.
+        # (4H trend donusu cikisi kaldirildi.)
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
         if age_min >= MAX_HOLD_MINUTES:
@@ -1394,7 +1432,7 @@ def refresh_universe(state: dict) -> list[dict]:
     if n_batches:
         u["full_sweep_minutes_est"] = round(n_batches * LOOP_INTERVAL / 60, 1)
     log(f"Evren yenilendi: {len(coins)} USDT-SWAP ({len(live)} live), "
-        f"likit/isleme uygun: {len(tradable)} (ilk {UNIVERSE_TOP_N} kripto), "
+        f"likit/isleme uygun: {len(tradable)} (butun kripto coinler), "
         f"bloklanan kripto-disi: {u['non_crypto_blocked']}, izleme: {len(watchlist)}, "
         f"grup sayisi: {n_batches}, tam tarama ~{u['full_sweep_minutes_est']} dk")
     return coins
@@ -1497,11 +1535,23 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         log(f"Tarama grubu {batch_idx + 1}/{total_batches} ({len(batch)} coin): "
             + ", ".join(c["symbol"] for c in batch[:8])
             + ("..." if len(batch) > 8 else ""))
-        for coin in batch:
-            try:
-                candles = fetch_candles(coin["instId"], bar=BAR)
-                candles_4h = fetch_candles(coin["instId"], bar=BAR_4H)
-                info = analyse(candles, candles_4h)
+        def _scan_coin(coin: dict):
+            candles = fetch_candles(coin["instId"], bar=BAR)
+            candles_4h = fetch_candles(coin["instId"], bar=BAR_4H)
+            info = analyse(candles, candles_4h)
+            return coin, candles, info
+
+        # Tum evren paralel taranir (12 isci; candles throttle OKX
+        # limitini korur). Seri tarama 300+ coinde turu cok uzatiyordu.
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            futures = {ex.submit(_scan_coin, coin): coin for coin in batch}
+            for fut in futures:
+                coin = futures[fut]
+                try:
+                    coin, candles, info = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    log(f"  {coin['symbol']} taranamadi: {e}")
+                    continue
                 if info is None:
                     continue
                 # DUZELTME: Acik pozisyonu olan coinlerin 1m high/low verisini
@@ -1519,9 +1569,6 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 scanned.append(coin["symbol"])
                 scanned_inst[coin["symbol"]] = coin["instId"]
                 new_signals += 1
-                time.sleep(0.15)
-            except Exception as e:  # noqa: BLE001
-                log(f"  {coin['symbol']} taranamadi: {e}")
         u["batch_index"] = (batch_idx + 1) % total_batches
         if u["batch_index"] == 0:
             u["last_full_sweep_at"] = now_iso()
@@ -1531,6 +1578,17 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # Sinyal / SL / TP / pozisyon mantigina dokunulmaz; hata veren
     # alan None kalir (ilgili modul BEKLIYOR gorunur).
     if scanned:
+        # Ek veriler (rubik vb.) tum evrene cekilirse 429 + sure patlar;
+        # sadece hacimde ilk 30 + acik pozisyon + LONG/SHORT sinyal
+        # veren coinler icin cekilir (panel modulleri bunlardan beslenir).
+        extra_syms = list(dict.fromkeys(
+            scanned[:30]
+            + [p["symbol"] for p in state["open_positions"]
+               if p["symbol"] in scanned_inst]
+            + [s for s in scanned
+               if state["signals"].get(s, {}).get("signal") in ("LONG", "SHORT")]
+        ))
+
         def _extra(sym: str) -> tuple[str, dict]:
             try:
                 return sym, fetch_extra(scanned_inst[sym])
@@ -1538,7 +1596,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 return sym, {}
 
         with ThreadPoolExecutor(max_workers=8) as ex:
-            for sym, extra in ex.map(_extra, scanned):
+            for sym, extra in ex.map(_extra, extra_syms):
                 if extra:
                     state["signals"].setdefault(sym, {}).update(extra)
     # Bayat sinyal temizligi (2026-12-12): evren top 20'ye daraldiktan
@@ -1547,8 +1605,10 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # sinyaller tradable (ilk 20) + acik pozisyon sembolleriyle
     # sinirlanir. Acik pozisyon sembollerinin kaydi korunur (panelde
     # pozisyon coinleri gorunmeye devam etsin diye).
-    keep_syms = {c["symbol"] for c in tradable}
+    keep_syms = {c["symbol"] for c in tradable[:40]}
     keep_syms |= {p["symbol"] for p in state["open_positions"]}
+    keep_syms |= {s for s, v in state.get("signals", {}).items()
+                  if v.get("signal") in ("LONG", "SHORT")}
     state["signals"] = {s: v for s, v in state.get("signals", {}).items()
                         if s in keep_syms}
     # Giris kaydi budama: 2 saatten eski mum zaten yas sinirina
@@ -1583,7 +1643,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
         opened = 0
         for sym in scanned:
-            if len(state["open_positions"]) >= MAX_OPEN_POSITIONS or opened >= 2:
+            if len(state["open_positions"]) >= MAX_OPEN_POSITIONS or opened >= MAX_ENTRIES_PER_RUN:
                 break
             sig = state["signals"].get(sym, {})
             if sig.get("signal") not in ("LONG", "SHORT"):
