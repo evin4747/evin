@@ -74,12 +74,12 @@ TIMEOUT = 10
 
 # --- Sabitler ---------------------------------------------------------
 START_BALANCE = 10_000.0
-RISK_PER_TRADE = 0.01          # %1
+RISK_PER_TRADE = 0.002         # sabit $20 risk / $10.000 bakiye = %0,2 (Patron tasarimi)
 MAX_LEVERAGE = 10
 LEVERAGE = 10
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 20
-MAX_HOLD_MINUTES = 48 * 60     # 48 saat (backtest: HOLD_BARS=48 x 1H)
+MAX_HOLD_MINUTES = 20          # Patron karari 2026-12-13: islem en fazla 20 dk acik kalir, kar/zarar neyse kapanir
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
 BAR = "1H"                     # sinyal zaman dilimi (backtest9: 1H)
@@ -131,7 +131,7 @@ ENTRY_MAX_AGE_MIN = 25
 CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
 
 # Evren / tarama
-TRADABLE_MIN_VOL_USDT_24H = 300_000.0  # Patron: butun coinler (olu coinler haric)
+TRADABLE_MIN_VOL_USDT_24H = 0.0  # Patron: butun kripto coinler, hacim siniri yok
 NEW_LISTING_DAYS = 7
 BATCH_SIZE = 600  # tum evren tek grupta taranir (Patron tasarimi: butun coinler)
 LOOP_INTERVAL = 30             # saniye
@@ -1006,7 +1006,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil), 48s max tutma; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
+        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 20 dk dolunca piyasa fiyatindan kapanis; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1070,6 +1070,7 @@ def default_state() -> dict:
         "risk": {
             "start_balance": START_BALANCE,
             "risk_per_trade_pct": RISK_PER_TRADE * 100,
+            "risk_per_trade_usd": SL_USD,
             "max_leverage": MAX_LEVERAGE,
             "leverage": LEVERAGE,
             "stop_loss": "-$20 net (sabit dolar)",
@@ -1408,7 +1409,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
         if age_min >= MAX_HOLD_MINUTES:
-            _close(pos, last, "MAX SURE (48s)")
+            _close(pos, last, "MAX SURE (20dk)")
 
     # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
     state["close_manager"] = {"checked": checked, "closed": closed,
@@ -1482,8 +1483,17 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     price_by_inst: dict[str, dict] = {}
     open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
     for inst_id in open_ids:
+        ticker = None
+        for _attempt in range(3):
+            try:
+                ticker = fetch_ticker(inst_id)
+                break
+            except Exception as e:  # noqa: BLE001
+                log(f"  Pozisyon fiyati deneme {_attempt + 1}/3 basarisiz {inst_id}: {e}")
+                time.sleep(1.0)
         try:
-            ticker = fetch_ticker(inst_id)
+            if ticker is None:
+                raise RuntimeError("ticker 3 denemede de alinamadi")
             # SL/TP dokunusu icin 1m mum araligi pozisyon yasina gore
             # olceklenir: sadece son 20 dk bakilirsa cron gecikmesinde
             # (GitHub cron'u 10-20 dk gecikebiliyor) aradaki dokunuslar
@@ -1623,20 +1633,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(scanned)
 
-    # 3) Acik pozisyonlari yonet (guncel fiyat + 4H trend donusu ile)
-    trend4h_by_inst: dict[str, str] = {}
-    for inst_id in open_ids:
-        try:
-            c4 = fetch_candles(inst_id, limit=40, bar=BAR_4H)
-            if c4 and not c4[-1].get("confirm", True):
-                c4 = c4[:-1]
-            if len(c4) >= 22:
-                c4c = [c["close"] for c in c4]
-                trend4h_by_inst[inst_id] = (
-                    "YUKARI" if ema(c4c, 9)[-1] > ema(c4c, 21)[-1] else "ASAGI")
-        except Exception as e:  # noqa: BLE001
-            log(f"  4H trend alinamadi {inst_id}: {e}")
-    manage_open_positions(state, price_by_inst, trend4h_by_inst)
+    # 3) Acik pozisyonlari yonet (+$50 / -$20 / 20 dk)
+    manage_open_positions(state, price_by_inst)
 
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
     #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
@@ -1687,6 +1685,15 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                             sig["filter_reason"] = f"Spread cok yuksek (%{spread_pct:.3f})"
                             log(f"  {sym} filtrelendi: {sig['filter_reason']}")
                             continue
+                    atr_v = sig.get("atr") or 0
+                    if atr_v > 0 and abs(ticker["last"] - sig["price"]) > 0.5 * atr_v:
+                        sig["filtered"] = True
+                        sig["filter_reason"] = (
+                            f"Giris fiyati sinyalden cok saptı "
+                            f"({ticker['last']:.4g} vs {sig['price']:.4g}, "
+                            f"0.5 ATR={0.5 * atr_v:.4g})")
+                        log(f"  {sym} filtrelendi: {sig['filter_reason']}")
+                        continue
                     entry_sig = dict(sig)
                     entry_sig["price"] = ticker["last"]
                     if open_position(state, sym, coin["instId"], entry_sig):
