@@ -1608,10 +1608,10 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # sinyaller tradable (ilk 20) + acik pozisyon sembolleriyle
     # sinirlanir. Acik pozisyon sembollerinin kaydi korunur (panelde
     # pozisyon coinleri gorunmeye devam etsin diye).
-    keep_syms = {c["symbol"] for c in tradable[:40]}
+    # Patron tasarimi: taranan butun coinlerin sinyali state'de kalir
+    # (panelde tarama sayisi ve modul oylari gercek evreni gostersin).
+    keep_syms = {c["symbol"] for c in tradable}
     keep_syms |= {p["symbol"] for p in state["open_positions"]}
-    keep_syms |= {s for s, v in state.get("signals", {}).items()
-                  if v.get("signal") in ("LONG", "SHORT")}
     state["signals"] = {s: v for s, v in state.get("signals", {}).items()
                         if s in keep_syms}
     # Giris kaydi budama: 2 saatten eski mum zaten yas sinirina
@@ -1621,7 +1621,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     state["entered_candles"] = {s: ts for s, ts in entered.items()
                                 if int(ts or 0) >= cutoff_ms}
     u["scanned_this_cycle"] = scanned
-    u["scanned_coins"] = len(state.get("signals", {}))
+    u["scanned_coins"] = len(scanned)
 
     # 3) Acik pozisyonlari yonet (guncel fiyat + 4H trend donusu ile)
     trend4h_by_inst: dict[str, str] = {}
