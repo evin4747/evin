@@ -127,7 +127,7 @@ STATE_VERSION = "v3-patron"
 # Sinir 25 dk: cron :07/:17'de calisiyor + GitHub gecikmesi olabilir;
 # 15 dk cok sikiydi (:17 turu hic giremiyor, :07 gecikirse o saat
 # tamamen kaciyordu). 25 dk iki turu da kapsar.
-ENTRY_MAX_AGE_MIN = 25
+ENTRY_MAX_AGE_MIN = 55  # Patron karari 2026-12-13: surekli islem icin genis pencere
 CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
 
 # Evren / tarama
@@ -1244,9 +1244,11 @@ def entry_guard(state: dict, symbol: str, sig: dict,
     if age_min > ENTRY_MAX_AGE_MIN:
         return False, (f"sinyal mumu eski (kapanistan {age_min:.0f} dk gecti, "
                        f"sinir {ENTRY_MAX_AGE_MIN} dk)")
-    entered = state.get("entered_candles") or {}
-    if int(entered.get(symbol) or 0) == candle_ts:
-        return False, "bu 1H mumuyla zaten giris yapildi (tekrar giris engellendi)"
+    # Patron karari (2026-12-13): pozisyon kapandiysa ayni sinyal
+    # mumuyla tekrar girilebilir (surekli islem). Ayni sembolde acik
+    # pozisyon varken ikinci giris yine engellenir.
+    if any(p["symbol"] == symbol for p in state.get("open_positions", [])):
+        return False, "bu sembolde zaten acik pozisyon var"
     return True, ""
 
 
