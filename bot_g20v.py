@@ -37,7 +37,7 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   filtre olarak KULLANILMIYOR — sadece 27 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - SL/TP sabit dolar: +$50 / -$20 net (komisyon dahil). Max tutma 24 saat.
-- Sinyal dönüşüyle kapanış YOK; yerine 4H trend dönüşüyle kapanış var.
+- Sinyal/trend donusuyle kapanis YOK; cikis +$50 / -$20 / 24 saat.
 - Evren (2026-12-11 degisiklik, backtest_liq1.py): kripto-only USDT-SWAP,
   trailing 24s USDT hacimde ilk 20 coin. Once tum likit evren taraniyordu;
   backtest tum evrenle -$22.869, top 20 ile +$3.302 verdi (4 pencere
@@ -47,7 +47,7 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
 - SL/TP takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
   zaten 1m uçlarını kapsadığı için backtestteki 1H kontrolüyle aynı
   uçları yakalar; sadece daha erken tepki verir.
-- Döngü başına en fazla 2 yeni işlem (canlı botla aynı güvenlik).
+- Tur basina en fazla 10 yeni islem, en fazla 30 acik pozisyon.
 
 Calistirma:
     python3 bot_g20v.py --once --scan-batches 1 --state /tmp/state_g20v_test.json
@@ -1531,8 +1531,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
             # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
             post_entry = [c for c in candles if c["ts"] >= opened_ms]
-            high = max((c["high"] for c in post_entry), default=ticker["last"])
-            low = min((c["low"] for c in post_entry), default=ticker["last"])
+            high = max([ticker["last"]] + [c["high"] for c in post_entry])
+            low = min([ticker["last"]] + [c["low"] for c in post_entry])
             price_by_inst[inst_id] = {"last": ticker["last"], "high": high, "low": low}
             time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
@@ -1734,6 +1734,10 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     state["gates"] = gates
 
     recalc_stats(state)
+    # Equity gecmisi (panel grafigi icin, son 500 tur)
+    _eh = state.get("equity_history") or []
+    _eh.append({"t": now_iso(), "equity": state.get("equity", START_BALANCE)})
+    state["equity_history"] = _eh[-500:]
     # gunluk PnL: equity bazli (gerceklesen + gerceklesmemis), gun basina gore
     # (sadece bilgi icin tutulur, limit yok — yeni islem acmayi durdurmaz)
     daily_start = state.get("daily_start_equity", START_BALANCE)
