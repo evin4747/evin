@@ -588,7 +588,8 @@ def fetch_daily_gates() -> dict:
     """BTC 1D kapilari: ADX(14) ve ATR(14) + onceki 20 gunun ATR ortancasi.
     Son tamamlanmis gunluk mumdan hesaplanir (ileriye bakma yok).
     Doner: {adx, atr, atr_median, adx_open, vol_open, open, updated_at}.
-    Kapı degeri tanimsizsa (isinma) o kapı acik sayilir (backtestle ayni)."""
+    Veri eksik/tanimsizsa kapilar KAPALI sayilir (Patron karari 2026-12-14:
+    eksik veride yeni islem acilmaz; acik pozisyonlar yonetilmeye devam eder)."""
     import bisect
     import statistics
     candles = fetch_candles("BTC-USDT-SWAP", limit=100, bar="1D")
@@ -596,8 +597,8 @@ def fetch_daily_gates() -> dict:
         candles = candles[:-1]
     if len(candles) < 40:
         return {"adx": None, "atr": None, "atr_median": None,
-                "adx_open": True, "vol_open": True, "open": True,
-                "updated_at": now_iso(), "reason": "yetersiz 1D mum"}
+                "adx_open": False, "vol_open": False, "open": False,
+                "updated_at": now_iso(), "reason": "yetersiz 1D mum, guvenli mod"}
     highs = [c["high"] for c in candles]
     lows = [c["low"] for c in candles]
     closes = [c["close"] for c in candles]
@@ -607,8 +608,8 @@ def fetch_daily_gates() -> dict:
     atr_v = atr[-1]
     prev = [a for a in atr[-21:-1] if a is not None]
     median_v = statistics.median(prev) if len(prev) >= 20 else None
-    adx_open = True if adx_v is None else adx_v >= GATE_ADX_MIN
-    vol_open = True if (atr_v is None or median_v is None) else atr_v > median_v
+    adx_open = False if adx_v is None else adx_v >= GATE_ADX_MIN
+    vol_open = False if (atr_v is None or median_v is None) else atr_v > median_v
     return {
         "adx": round(adx_v, 2) if adx_v is not None else None,
         "atr": round(atr_v, 2) if atr_v is not None else None,
@@ -1554,8 +1555,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 f"({gates.get('reason')})")
     except Exception as e:  # noqa: BLE001
         log(f"Kapilar alinamadi: {e} (onceki deger kullaniliyor)")
-        gates = state.get("gates") or {"open": True, "reason": "kapi verisi yok, acik sayildi"}
-    gates_open = bool(gates.get("open", True))
+        gates = state.get("gates") or {"open": False, "reason": "kapi verisi yok, guvenli mod"}
+    gates_open = bool(gates.get("open", False))
 
     # 2) Siradaki grup(lar)i tara
     u = state["universe"]
