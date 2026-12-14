@@ -1024,6 +1024,7 @@ def default_state() -> dict:
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
+        "equity_history": [],
         "total_pnl": 0.0,
         "total_pnl_pct": 0.0,
         "win_rate": 0.0,
