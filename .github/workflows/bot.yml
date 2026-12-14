@@ -25,6 +25,7 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Repo'yu cek
         uses: actions/checkout@v4
@@ -40,7 +41,7 @@ jobs:
       - name: Botu bir tur calistir (tam tarama)
         # bot_g20v.py repo'daki state_g20v.json'u yukleyip korur (load_state),
         # sifirdan baslamaz: bakiye, acik pozisyonlar ve gecmis korunur.
-        # Evren top 20 kripto coin (likidite filtresi): tek grup = tam tarama.
+        # Evren: tum kripto USDT-SWAP coinleri (OKX siniflandirmasi): tek grup = tam tarama.
         # --scan-batches 1: ayni 20 coini tekrar tekrar tarama (rubik 429'unu
         # onler); eskiden 12 idi, evren daralinca ayni coinler 12 kez cekiliyordu.
         run: python3 bot_g20v.py --once --scan-batches 1
