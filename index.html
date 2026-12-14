@@ -951,7 +951,7 @@ tickClock(); setInterval(tickClock,1000);
 async function load(){
  try{
   const [r]=await Promise.all([
-    fetch('state_g20v.json?t='+Date.now(),{cache:'no-store'}),
+    fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json?t='+Date.now(),{cache:'no-store'}),
     fetchLiveBtc()
   ]);
   if(!r.ok)throw Error('HTTP '+r.status);
