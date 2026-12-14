@@ -19,7 +19,7 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
 - Cikis (Patron tasarimi 2026-12-13): komisyon dahil +$50 net kar /
   -$20 net zarar; boyutlandirma 1,5 ATR = $20 olacak sekilde.
 - Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
-- Risk: islem basina sabit $20, kaldirac 10x, max 20 acik pozisyon,
+- Risk: islem basina sabit $20, kaldirac 10x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
@@ -79,7 +79,7 @@ RISK_PER_TRADE = 0.002         # sabit $20 risk / $10.000 bakiye = %0,2 (Patron 
 MAX_LEVERAGE = 10
 LEVERAGE = 10
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
-MAX_OPEN_POSITIONS = 20
+MAX_OPEN_POSITIONS = 30  # Patron karari 2026-12-14: 20'den 30'a cikarildi
 MAX_HOLD_MINUTES = 1440        # Patron karari 2026-12-14: 20 dk cok azdi, max tutma 24 saat
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
@@ -1019,7 +1019,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
+        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
