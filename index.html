@@ -188,7 +188,7 @@ tr[data-sym]{cursor:pointer}
   </div>
  </div>
  <div class="nsfootstats"><span id="nsFootLeft">—</span><span id="nsFootRight">—</span></div>
- <div class="nshellfoot">Yörünge bir beyindir: 44 modül halkalarda döner. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, öndeki düğümün adı yanında yazar. Merkezdeki yön, 44 modülün oy toplamıdır.</div>
+ <div class="nshellfoot">Yörünge bir beyindir: 44 modül halkalarda döner. Aktif modüller merkeze komut hattı gönderir — yeşil LONG, kırmızı SHORT, sarı BEKLİYOR. Düğümün büyüklüğü oy sayısını gösterir, öndeki düğümün adı yanında yazar. Merkezdeki yön, modüllerin bilgi amaçlı oy toplamıdır; işlem kararını G20V kuralları verir.</div>
 </section>
 
 <div class="grid3">
@@ -209,7 +209,7 @@ tr[data-sym]{cursor:pointer}
   </div>
  </section>
  <section class="card">
-  <div class="cardhead"><div><div class="heading">◆ BTC SPOT · LIVE MARKET CHART</div><div class="sub" id="chartSymbol">Seçili varlık · 5 dakika</div></div><div class="sub">OKX · PAPER DATA</div></div>
+  <div class="cardhead"><div><div class="heading">◆ BTC SPOT · LIVE MARKET CHART</div><div class="sub" id="chartSymbol">Seçili varlık · 1 saat</div></div><div class="sub">OKX · PAPER DATA</div></div>
   <div class="chartinfo"><span>FİYAT <b id="chartPrice">—</b></span><span>EMA 9 <b id="ema9">—</b></span><span>EMA 21 <b id="ema21">—</b></span><span>YÖN <b id="direction">—</b></span><span id="chartNote" class="muted"></span></div>
   <div style="padding:0 10px"><svg id="chart" viewBox="0 0 900 300" role="img" aria-label="Mum grafik"><text x="450" y="190" text-anchor="middle" fill="#7c8793">Piyasa mum verisi bekleniyor…</text></svg></div>
   <div class="legend"><span style="color:var(--green)">🟢 Yükseliş</span><span style="color:var(--red)">🔴 Düşüş</span><span style="color:var(--blue)">🔵 EMA 9</span><span style="color:var(--gold)">🟡 EMA 21</span><span>Hacim</span></div>
@@ -289,8 +289,8 @@ const priceFmt=n=>{n=Number(n||0);return n?(n<1?n.toFixed(6):n.toLocaleString('e
 const pct=n=>(Number(n||0)>=0?'+':'')+Number(n||0).toFixed(2)+'%';
 const fmtC=n=>{if(n==null||isNaN(n))return '—';if(Math.abs(n)>=1e9)return (n/1e9).toFixed(2)+' Mr';if(Math.abs(n)>=1e6)return (n/1e6).toFixed(2)+' Mn';if(Math.abs(n)>=1e3)return (n/1e3).toFixed(1)+' B';return Number(n).toFixed(0)};
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const CFG={tp:2.0,sl:-1.0,dayLimit:3.0,staleMin:15};
-const LONGN={ema_trend:'5 dk EMA trendi',trend_15m:'15 dk trend',trend_1h:'1 sa trend',rsi:'RSI',macd:'MACD',volume:'Hacim onayı',candle_body:'Mum gövdesi',close_position:'Kapanış konumu',breakout:'Aralık kırılımı',ema_slope:'EMA eğimi',price_ema9:'Fiyat / EMA 9',price_ema21:'Fiyat / EMA 21',rsi_momentum:'RSI ivmesi',swing_structure:'Salınım yapısı',btc_direction:'BTC yönü',volatility:'Volatilite',orderbook:'Order book',funding:'Funding rate',open_interest:'Open interest',
+const CFG={staleMin:30};
+const LONGN={ema_trend:'1 sa EMA trendi',trend_15m:'15 dk trend',trend_1h:'1 sa trend',rsi:'RSI',macd:'MACD',volume:'Hacim onayı',candle_body:'Mum gövdesi',close_position:'Kapanış konumu',breakout:'Aralık kırılımı',ema_slope:'EMA eğimi',price_ema9:'Fiyat / EMA 9',price_ema21:'Fiyat / EMA 21',rsi_momentum:'RSI ivmesi',swing_structure:'Salınım yapısı',btc_direction:'BTC yönü',volatility:'Volatilite',orderbook:'Order book',funding:'Funding rate',open_interest:'Open interest',
 stoch_rsi:'Stoch RSI',bollinger:'Bollinger Bantları',atr_value:'ATR Volatilite',adx_1h:'ADX (1 sa)',cci:'CCI',williams_r:'Williams %R',obv:'OBV Eğimi',vwap:'VWAP Konumu',ichimoku:'Ichimoku',sar:'Parabolic SAR',keltner:'Keltner Kanalı',donchian:'Donchian Kanalı',supertrend:'Supertrend',momentum_4h:'4 sa Momentum',support_resistance:'Destek/Direnç',long_short_ratio:'Long/Short Oranı',taker_volume:'Taker Hacim',
 universe_scan:'Evren Tarama',liquidity_filter:'Likidite Filtresi',batch_scan:'Kademeli Tarama',margin_check:'Marjin Kontrolü',daily_limit:'Günlük Zarar Limiti',max_hold:'Max Tutma Süresi',fee_calc:'Ücret Hesabı',stats_engine:'İstatistik Motoru'};
 const MODULE_IDS=['ema_trend','trend_15m','trend_1h','rsi','macd','volume','candle_body','close_position','breakout','ema_slope','price_ema9','price_ema21','rsi_momentum','swing_structure','btc_direction','volatility','orderbook','funding','open_interest','stoch_rsi','bollinger','atr_value','adx_1h','cci','williams_r','obv','vwap','ichimoku','sar','keltner','donchian','supertrend','momentum_4h','support_resistance','long_short_ratio','taker_volume'];
@@ -334,7 +334,7 @@ function deriveModuleStatus(signals,d){
     vote(acc.macd, typeof s.macd==='number'?(s.macd>0?'long':s.macd<0?'short':'neutral'):(momLong?'long':momShort?'short':'neutral'));
     vote(acc.rsi_momentum, momLong?'long':momShort?'short':'neutral');
     vote(acc.candle_body, momLong?'long':momShort?'short':'neutral');
-    if((s.volume_ratio||0)>=0.8) acc.volume.passed++; else acc.volume.failed++;
+    if((s.volume_ratio||0)>=1.5) acc.volume.passed++; else acc.volume.failed++;
     if(s.signal==='LONG'||s.signal==='SHORT') acc.breakout.passed++; else acc.breakout.failed++;
     if(Math.abs(s.momentum_pct||0)>=0.05) acc.volatility.passed++; else acc.volatility.failed++;
     vote(acc.btc_direction, btcDir==='LONG'?'long':btcDir==='SHORT'?'short':'neutral');
@@ -377,7 +377,7 @@ function deriveModuleStatus(signals,d){
   acc.margin_check.passed=usedMargin<=eq?Math.max(pos.length,1):0; acc.margin_check.failed=usedMargin<=eq?0:pos.length;
   acc.daily_limit.passed=d.daily_loss_limit_hit?0:Math.max(n,1); acc.daily_limit.failed=d.daily_loss_limit_hit?Math.max(n,1):0;
   const nowMs=Date.now();
-  pos.forEach(p=>{ const ageMin=(nowMs-(+p.opened_at_ms||nowMs))/60000; if(ageMin<(r.max_hold_minutes||120)) acc.max_hold.passed++; else acc.max_hold.failed++; });
+  pos.forEach(p=>{ const ageMin=(nowMs-(+p.opened_at_ms||nowMs))/60000; if(ageMin<(r.max_hold_minutes||1440)) acc.max_hold.passed++; else acc.max_hold.failed++; });
   if(!pos.length){ acc.max_hold.passed=1; }
   acc.fee_calc.passed=Math.max(n,1);
   acc.stats_engine.passed=Math.max(n,1);
@@ -396,7 +396,7 @@ function deriveModuleStatus(signals,d){
     lastVote.rsi_momentum=lastVote.candle_body=(s.momentum_pct||0)>0?'LONG':(s.momentum_pct||0)<0?'SHORT':'NEUTRAL';
     lastVote.rsi=typeof s.rsi==='number'?(s.rsi<30?'LONG':s.rsi>70?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
     lastVote.macd=typeof s.macd==='number'?(s.macd>0?'LONG':s.macd<0?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
-    lastVote.volume=(s.volume_ratio||0)>=0.8?'PASS':'FAIL';
+    lastVote.volume=(s.volume_ratio||0)>=1.5?'PASS':'FAIL';
     lastVote.breakout=(s.signal==='LONG'||s.signal==='SHORT')?'PASS':'FAIL';
     lastVote.volatility=Math.abs(s.momentum_pct||0)>=0.05?'PASS':'FAIL';
     lastVote.btc_direction=btcDir;
@@ -456,7 +456,7 @@ function renderRisk(d,equity){
  const marginPct=equity?usedMargin/equity*100:0;
  const mc=marginPct>=90?'var(--red)':marginPct>=60?'var(--gold)':'var(--green)';
  $('riskSub').textContent=dayLimit>0?('Limit −'+dayLimit.toFixed(1)+'%'):'LİMİT YOK · HEP ÇALIŞIYOR';
- $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||5}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${r.risk_per_trade_usd||20}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||10}x · -$${r.stop_loss_usd||20} · +$${r.take_profit_usd||50}</b></div><div class="coin"><span class="muted">Max tutma</span><b>${r.max_hold_minutes||120} dk</b></div>`;
+ $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||5}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${r.risk_per_trade_usd||20}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||10}x · -$${r.stop_loss_usd||20} · +$${r.take_profit_usd||50}</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||1440)>=180?Math.round((r.max_hold_minutes||1440)/60)+' sa':(r.max_hold_minutes||1440)+' dk'}</b></div>`;
 }
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
@@ -611,7 +611,7 @@ const CANDLE_TTL_MS=60000;
 async function fetchCandles(sym){
   const c=candleCache[sym];
   if(c&&Date.now()-c.at<CANDLE_TTL_MS) return c.rows;
-  const r=await fetch('https://www.okx.com/api/v5/market/candles?instId='+encodeURIComponent(sym+'-USDT-SWAP')+'&bar=5m&limit=60');
+  const r=await fetch('https://www.okx.com/api/v5/market/candles?instId='+encodeURIComponent(sym+'-USDT-SWAP')+'&bar=1H&limit=60');
   const j=await r.json();
   if(j.code!=='0'||!Array.isArray(j.data)) throw new Error('OKX '+(j.msg||'hata'));
   const rows=j.data.map(row=>[+row[1],+row[2],+row[3],+row[4],+row[5]]).reverse();
@@ -951,18 +951,18 @@ tickClock(); setInterval(tickClock,1000);
 async function load(){
  try{
   const [r]=await Promise.all([
-    fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json?t='+Date.now(),{cache:'no-store'}),
+    fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json?t='+Date.now(),{cache:'no-store'}).catch(()=>fetch('state_g20v.json?t='+Date.now(),{cache:'no-store'})),
     fetchLiveBtc()
   ]);
   if(!r.ok)throw Error('HTTP '+r.status);
   render(await r.json());
  }catch(e){
-  $('feedLine').textContent='● LIVE FEED • state_g20v.json okunamadı: '+e.message+' — Önce botu çalıştırın (python3 bot_g20v.py --once) ve bu sayfayı bir sunucudan açın.';
+  $('feedLine').textContent='● LIVE FEED • state_g20v.json okunamadı: '+e.message+' — İnternet bağlantınızı ve GitHub erişimini kontrol edin; birkaç saniye sonra yeniden denenecek.';
   console.error(e);
  }
 }
 load();
-setInterval(load,10000);
+setInterval(load,30000);
 drawNSphere();
 /* resize ayrıca dinlenmez: drawNSphere her karede canvas boyutunu kontrol edip uyarlar, böylece animasyon döngüsü tek kalır. */
 </script>
