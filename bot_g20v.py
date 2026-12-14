@@ -16,9 +16,10 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   ADX(14) >= 20 VE ATR(14) > önceki 20 günün ATR ortancası.
   Kapı kapalıysa hiç yeni işlem açılmaz; açık pozisyonlar yönetilmeye
   devam eder. Kapı değeri tanımsızsa (ısınma) açık sayılır.
-- Stop: ATR(14) x 1,5 mesafe; hedef: stop mesafesinin 2 katı.
-- Max tutma 48 saat; 4H trend dönerse pozisyon kapanır.
-- Risk: işlem başına %1, kaldıraç 10x, max 10 açık pozisyon,
+- Cikis (Patron tasarimi 2026-12-13): komisyon dahil +$50 net kar /
+  -$20 net zarar; boyutlandirma 1,5 ATR = $20 olacak sekilde.
+- Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
+- Risk: islem basina sabit $20, kaldirac 10x, max 20 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
@@ -35,7 +36,7 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
   filtre olarak KULLANILMIYOR — sadece 27 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
-- SL/TP sabit % değil, ATR bazlıdır. Max tutma 120 dk değil 48 saattir.
+- SL/TP sabit dolar: +$50 / -$20 net (komisyon dahil). Max tutma 24 saat.
 - Sinyal dönüşüyle kapanış YOK; yerine 4H trend dönüşüyle kapanış var.
 - Evren (2026-12-11 degisiklik, backtest_liq1.py): kripto-only USDT-SWAP,
   trailing 24s USDT hacimde ilk 20 coin. Once tum likit evren taraniyordu;
@@ -127,7 +128,7 @@ STATE_VERSION = "v3-patron"
 # Sinir 25 dk: cron :07/:17'de calisiyor + GitHub gecikmesi olabilir;
 # 15 dk cok sikiydi (:17 turu hic giremiyor, :07 gecikirse o saat
 # tamamen kaciyordu). 25 dk iki turu da kapsar.
-ENTRY_MAX_AGE_MIN = 55  # Patron karari 2026-12-13: surekli islem icin genis pencere
+ENTRY_MAX_AGE_MIN = 25  # Patron karari 2026-12-14: 24 saat tutmada genis pencere gereksiz, 25 dk
 CANDLE_1H_MS = 3_600_000       # 1H mum suresi (ms); candle_ts = mum acilis zamani
 
 # Evren / tarama
@@ -1256,9 +1257,12 @@ def entry_guard(state: dict, symbol: str, sig: dict,
     if age_min > ENTRY_MAX_AGE_MIN:
         return False, (f"sinyal mumu eski (kapanistan {age_min:.0f} dk gecti, "
                        f"sinir {ENTRY_MAX_AGE_MIN} dk)")
-    # Patron karari (2026-12-13): pozisyon kapandiysa ayni sinyal
-    # mumuyla tekrar girilebilir (surekli islem). Ayni sembolde acik
-    # pozisyon varken ikinci giris yine engellenir.
+    # Patron karari (2026-12-14): ayni mumla ikinci giris yok
+    # (pozisyon kapansa bile). Stop sonrasi ayni sinyalle yeniden
+    # girmek kayip serisini ucret odeyerek uzatir.
+    entered = state.get("entered_candles") or {}
+    if int(entered.get(symbol) or 0) == candle_ts:
+        return False, "bu 1H mumuyla zaten giris yapildi (tekrar giris engellendi)"
     if any(p["symbol"] == symbol for p in state.get("open_positions", [])):
         return False, "bu sembolde zaten acik pozisyon var"
     return True, ""
@@ -1418,7 +1422,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
             if low <= pos["take_profit"]:
                 _close(pos, pos["take_profit"], "TAKE-PROFIT")
                 continue
-        # Patron tasarimi: cikis sadece +$50 / -$20 / 48 saat.
+        # Patron tasarimi: cikis sadece +$50 / -$20 / 24 saat.
         # (4H trend donusu cikisi kaldirildi.)
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
@@ -1650,7 +1654,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(scanned)
 
-    # 3) Acik pozisyonlari yonet (+$50 / -$20 / 20 dk)
+    # 3) Acik pozisyonlari yonet (+$50 / -$20 / 24 saat)
     manage_open_positions(state, price_by_inst)
 
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
