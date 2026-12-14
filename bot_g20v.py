@@ -79,7 +79,7 @@ MAX_LEVERAGE = 10
 LEVERAGE = 10
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 20
-MAX_HOLD_MINUTES = 20          # Patron karari 2026-12-13: islem en fazla 20 dk acik kalir, kar/zarar neyse kapanir
+MAX_HOLD_MINUTES = 1440        # Patron karari 2026-12-14: 20 dk cok azdi, max tutma 24 saat
 FEE_RATE_ROUNDTRIP = 0.001     # %0,10
 
 BAR = "1H"                     # sinyal zaman dilimi (backtest9: 1H)
@@ -1018,7 +1018,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 20 dk dolunca piyasa fiyatindan kapanis; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
+        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 20 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1423,7 +1423,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
         if age_min >= MAX_HOLD_MINUTES:
-            _close(pos, last, "MAX SURE (20dk)")
+            _close(pos, last, "MAX SURE (24sa)")
 
     # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
     state["close_manager"] = {"checked": checked, "closed": closed,
