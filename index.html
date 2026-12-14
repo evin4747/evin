@@ -143,7 +143,7 @@ tr[data-sym]{cursor:pointer}
 <body>
 <header>
  <div class="topbar">
-  <div class="brand"><div class="logo">E</div><div><h1>EVİN <span>// OKX BOT</span></h1><small>● DIRECTIONAL SCALPING · 5M · PAPER MODE</small></div></div>
+  <div class="brand"><div class="logo">E</div><div><h1>EVİN <span>// OKX BOT</span></h1><small>● 1H / 4H BREAKOUT · PAPER MODE</small></div></div>
   <div class="capital"><label>SERMAYE · BAKİYE</label><b id="capitalBig">—</b><small id="capitalSub">Equity — · PnL —</small></div>
   <div class="topstats">
    <div class="ts"><label>BTC SPOT</label><b id="btcSpot">—</b></div>
@@ -219,7 +219,7 @@ tr[data-sym]{cursor:pointer}
  <section class="card">
   <div class="cardhead"><div class="heading">◆ RISK ESTIMATOR</div><div class="sub" id="riskSub2">—</div></div>
   <div class="sidepad"><canvas class="chart" id="riskCanvas" height="120"></canvas><div class="muted" id="riskNote">Equity geçmişi · kapanan işlemlerden</div></div>
-  <div class="cardhead" style="border-top:1px solid var(--line)"><div class="heading">◆ LATENCY / MODEL EDGE</div><div class="sub">EMA ayrışması · en yüksek hacimli 20 coin</div></div>
+  <div class="cardhead" style="border-top:1px solid var(--line)"><div class="heading">◆ LATENCY / MODEL EDGE</div><div class="sub">EMA ayrışması · tüm kripto evreni</div></div>
   <div class="sidepad"><canvas class="chart" id="edgeCanvas" height="120"></canvas><div class="muted" id="edgeNote">—</div></div>
  </section>
 </div>
@@ -433,6 +433,8 @@ function deriveModuleStatus(signals,d){
   return ALL_MODULE_IDS.map(id=>({...acc[id],id,name:LONGN[id]||id,status:'ACTIVE',evaluated:n,last_result:lastVote[id]||''}));
 }
 function equityHistory(d){
+  if(Array.isArray(d.equity_history)&&d.equity_history.length>=2)
+    return d.equity_history.map(x=>+x.equity||0);
   const start=+(d.risk&&d.risk.start_balance)||10000;
   const trades=(d.recent_trades||[]).slice().reverse();
   const h=[start]; let cur=start;
