@@ -279,7 +279,7 @@ tr[data-sym]{cursor:pointer}
   <p class="muted">Tablo 24 saatlik USDT hacmine göre sıralıdır. “HENÜZ_TARANMADI” = likit ama bu turda henüz sırası gelmemiş coin; “İZLEME” = likit değil, işlem açılmaz.</p>
  </div>
 </section>
-<div class="footer">EVİN G20V · PAPER ONLY · Veriler OKX public API'den alınır · state_g20v.json her 10 saniyede yenilenir · Bu panel yatırım tavsiyesi değildir.</div>
+<div class="footer">EVİN G20V · PAPER ONLY · Veriler OKX public API'den alınır · state_g20v.json her 30 saniyede yenilenir · Bu panel yatırım tavsiyesi değildir.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -631,7 +631,7 @@ async function drawChart(d){
   /* Seçili sembol BTC ise grafik fiyatı canlı ticker'dan gelir;
      başka sembolse state.json fiyatı kullanılır. */
   const sig=key==='BTC'&&liveBtcPrice!=null?{...sigRaw,price:liveBtcPrice}:sigRaw;
-  $('chartSymbol').textContent=key+' · 5M · OKX';
+  $('chartSymbol').textContent=key+' · 1H · OKX';
   $('chartPrice').textContent=sig.price!=null?priceFmt(sig.price):'—';
   $('ema9').textContent=sig.ema9!=null?priceFmt(sig.ema9):'—';
   $('ema21').textContent=sig.ema21!=null?priceFmt(sig.ema21):'—';
@@ -950,14 +950,24 @@ document.addEventListener('click',e=>{
 });
 function tickClock(){ const el=$('utcClock'); if(el) el.textContent=new Date().toISOString().slice(11,19)+' UTC'; }
 tickClock(); setInterval(tickClock,1000);
-async function load(){
+let loadSeq=0;
+async function fetchState(){
+ const t='?t='+Date.now();
  try{
-  const [r]=await Promise.all([
-    fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json?t='+Date.now(),{cache:'no-store'}).catch(()=>fetch('state_g20v.json?t='+Date.now(),{cache:'no-store'})),
-    fetchLiveBtc()
-  ]);
-  if(!r.ok)throw Error('HTTP '+r.status);
-  render(await r.json());
+  const r=await fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json'+t,{cache:'no-store'});
+  if(r.ok)return r;
+ }catch(e){/* ag hatasi: gorele adrese dus */}
+ const r2=await fetch('state_g20v.json'+t,{cache:'no-store'});
+ if(!r2.ok)throw Error('HTTP '+r2.status);
+ return r2;
+}
+async function load(){
+ const seq=++loadSeq;
+ try{
+  const [r]=await Promise.all([fetchState(),fetchLiveBtc()]);
+  const d=await r.json();
+  if(seq!==loadSeq)return; /* eski cevap yeniyi ezmesin */
+  render(d);
  }catch(e){
   $('feedLine').textContent='● LIVE FEED • state_g20v.json okunamadı: '+e.message+' — İnternet bağlantınızı ve GitHub erişimini kontrol edin; birkaç saniye sonra yeniden denenecek.';
   console.error(e);
