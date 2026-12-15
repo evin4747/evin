@@ -97,6 +97,7 @@ VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 40               # sinyal icin en az mum sayisi
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
+VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
 # --- Patron tasarimi (2026-12-13): butun coinler, +$50 / -$20 ---------
@@ -609,11 +610,13 @@ def fetch_daily_gates() -> dict:
     prev = [a for a in atr[-21:-1] if a is not None]
     median_v = statistics.median(prev) if len(prev) >= 20 else None
     adx_open = False if adx_v is None else adx_v >= GATE_ADX_MIN
-    vol_open = False if (atr_v is None or median_v is None) else atr_v > median_v
+    vol_open = False if (atr_v is None or median_v is None) else atr_v > median_v * VOL_GATE_FACTOR
     return {
         "adx": round(adx_v, 2) if adx_v is not None else None,
         "atr": round(atr_v, 2) if atr_v is not None else None,
         "atr_median": round(median_v, 2) if median_v is not None else None,
+        "vol_gate_factor": VOL_GATE_FACTOR,
+        "vol_gate_threshold": round(median_v * VOL_GATE_FACTOR, 2) if median_v is not None else None,
         "adx_open": adx_open,
         "vol_open": vol_open,
         "open": bool(adx_open and vol_open),
@@ -1097,6 +1100,7 @@ def default_state() -> dict:
             "volume_mult": VOL_MULT,
             "gate_adx_min_1d": GATE_ADX_MIN,
             "vol_gate_median_days": VOL_GATE_MEDIAN_DAYS,
+            "vol_gate_factor": VOL_GATE_FACTOR,
             "daily_max_loss_pct": DAILY_MAX_LOSS_PCT * 100,
             "max_open_positions": MAX_OPEN_POSITIONS,
             "max_hold_minutes": MAX_HOLD_MINUTES,
@@ -1548,7 +1552,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         if _last:
             _age_min = (_dt.datetime.now(_dt.timezone.utc)
                         - _dt.datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
-        if _age_min > 30 or not gates.get("open") and gates.get("updated_at") is None:
+        if _age_min > 30 or gates.get("vol_gate_factor") != VOL_GATE_FACTOR or not gates.get("open") and gates.get("updated_at") is None:
             gates = fetch_daily_gates()
             state["gates"] = gates
             log(f"Kapilar: BTC 1D ADX={gates.get('adx')} ATR={gates.get('atr')} "
