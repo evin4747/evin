@@ -2080,7 +2080,7 @@ def _sigterm_handler(signum, frame):  # noqa: ARG001
 def main() -> int:
     global BATCH_SIZE
     ap = argparse.ArgumentParser(description="EVİN — OKX paper bot")
-    ap.add_argument("--state", default=None, help="state.json yolu (varsayilan: script yanindaki state.json)")
+    ap.add_argument("--state", default=None, help="state_g20v.json yolu (varsayilan: script yanindaki state_g20v.json)")
     ap.add_argument("--once", action="store_true", help="Tek dongu yap, cik")
     ap.add_argument("--scan-batches", type=int, default=1, help="Tek dongude taranacak grup sayisi (varsayilan 1)")
     ap.add_argument("--interval", type=int, default=LOOP_INTERVAL, help="Dongu arasi saniye (varsayilan 30)")
