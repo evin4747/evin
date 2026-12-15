@@ -75,6 +75,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import sys
 import threading
 import time
@@ -337,13 +338,16 @@ def fetch_universe() -> list[dict]:
         state = info.get("state", "")
         list_time = info.get("listTime")
         age_days: float | None = None
-        newly_listed = False
+        # listTime yoksa/bozuksa guvenli taraf: yeni listelenmis say,
+        # 7 gun filtresi sessizce atlanmasin.
+        newly_listed = True
         if list_time:
             try:
                 age_days = (now_ms - int(list_time)) / 86_400_000
                 newly_listed = age_days < NEW_LISTING_DAYS
             except (TypeError, ValueError):
                 age_days = None
+                newly_listed = True
         inst_category = str(info.get("instCategory") or "")
         liquid = (
             state == "live"
@@ -1165,6 +1169,29 @@ def load_state(path: Path) -> dict:
                     "yeni sayfa, state sifirlandi.")
                 _backup_state_file(path, "surum degisikligi")
                 return default_state()
+            # Tip dogrulama: JSON gecerli ama alanlar bozuk tipteyse bot
+            # her turda cokmesin; yedek alip guvenli varsayilana don.
+            def _is_num(v):
+                return isinstance(v, (int, float)) and not isinstance(v, bool)
+            if (not _is_num(st.get("balance")) or not _is_num(st.get("equity"))
+                    or not isinstance(st.get("open_positions"), list)):
+                log("state alan tipleri bozuk (balance/equity/open_positions), "
+                    "yedek alınıp sıfırdan başlanıyor.")
+                _backup_state_file(path, "bozuk alan tipleri")
+                return default_state()
+            _req_num = ("entry", "qty", "notional", "margin",
+                        "stop_loss", "take_profit", "opened_at_ms")
+            _valid_pos = []
+            for _p in st["open_positions"]:
+                if (isinstance(_p, dict) and _p.get("symbol")
+                        and _p.get("instId")
+                        and _p.get("direction") in ("LONG", "SHORT")
+                        and all(_is_num(_p.get(k)) and _p.get(k) > 0
+                                for k in _req_num)):
+                    _valid_pos.append(_p)
+                else:
+                    log(f"Bozuk pozisyon kaydı atlandı: {_p!r:.200}")
+            st["open_positions"] = _valid_pos
             had_lifetime = isinstance(st.get("lifetime"), dict)
             had_history = isinstance(st.get("trades_history"), list)
             # eski state ile uyumluluk: eksik alanlari tamamla
@@ -1283,6 +1310,7 @@ def recalc_stats(state: dict) -> None:
     win_pnls = [x for x in hist_pnls if x > 0]
     loss_pnls = [x for x in hist_pnls if x < 0]
     _prev_dd = (state.get("metrics") or {}).get("max_drawdown")
+    _prev_dd_pct = (state.get("metrics") or {}).get("max_drawdown_pct")
     state["metrics"] = {
         # Kayip yoksa profit factor tanimsiz -> None (JSON'da inf yok)
         "profit_factor": (round(gross_win / gross_loss, 3)
@@ -1319,7 +1347,6 @@ def recalc_stats(state: dict) -> None:
         max_dd_pct = _dd_now / peak * 100 if peak else 0.0
     if _prev_dd is not None and float(_prev_dd) > max_dd:
         max_dd = float(_prev_dd)
-        _prev_dd_pct = (state.get("metrics") or {}).get("max_drawdown_pct")
         max_dd_pct = (float(_prev_dd_pct) if _prev_dd_pct is not None
                       else (max_dd / peak * 100 if peak else 0.0))
     state["metrics"]["max_drawdown"] = round(max_dd, 2)
@@ -1392,6 +1419,10 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
     # equity'nin yarisini gecmesin.
     notional = min(notional, equity * LEVERAGE * 0.5)
+    # Komisyon tavani: fee >= SL_USD-1 olursa net stop -$20'yi asar;
+    # notional'i komisyon dahil -$20 sinirinda tut (giris atlanmaz,
+    # pozisyon kuculur; risk siniri korunur).
+    notional = min(notional, (SL_USD - 1.0) / FEE_RATE_ROUNDTRIP)
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
     # A boyutlandirma: notional 1,5 ATR = $20 olacak sekilde secilir;
@@ -1526,7 +1557,10 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         low = info["low"]
         pos["current_price"] = round(last, 8)
         mult = 1 if pos["direction"] == "LONG" else -1
-        pos["unrealized_pnl"] = round((last - pos["entry"]) / pos["entry"] * mult * pos["notional"], 2)
+        # Kapanista kesilecek komisyon dusulur; equity iyimser gorunmesin.
+        pos["unrealized_pnl"] = round(
+            (last - pos["entry"]) / pos["entry"] * mult * pos["notional"]
+            - pos["notional"] * FEE_RATE_ROUNDTRIP, 2)
         pos["unrealized_pnl_pct"] = round(pos["unrealized_pnl"] / pos["margin"] * 100, 2) if pos["margin"] else 0.0
 
         # SL / TP — mumun high/low'u ile kontrol (kapanisi beklemeden)
@@ -1692,6 +1726,10 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     price_by_inst = fetch_open_position_prices(state)
     open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
 
+    # 1b) Pozisyon yonetimi taramadan ONCE: SL/TP kontrolu, fiyatlar
+    # cekildikten dakikalar sonra bayat veriyle yapilmasin.
+    manage_open_positions(state, price_by_inst)
+
     # Gunluk kapilar (BTC 1D ADX + ATR ortanca): 30 dakikada bir tazele.
     gates = state.get("gates") or {}
     try:
@@ -1830,9 +1868,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(scanned)
 
-    # 3) Acik pozisyonlari yonet (+$50 / -$20 / 24 saat)
-    manage_open_positions(state, price_by_inst)
-
+    # 3) Pozisyonlar yukarida (1b) yonetildi.
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
     #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
     #    olsa durmadan calisir, yeni islem acmaya devam eder.
@@ -1931,6 +1967,40 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     return coins
 
 
+_LOCK_FH = None
+_SIG_STATE: dict = {}
+_SIG_STATE_PATH: Path | None = None
+
+
+def _acquire_lock(state_path: Path) -> bool:
+    """Cift ornek kilidi: ayni state'e iki surec yazmasin."""
+    global _LOCK_FH
+    try:
+        import fcntl
+    except ImportError:
+        return True  # fcntl yoksa (Windows) kilitsiz devam
+    lock_path = state_path.with_suffix(".lock")
+    fh = open(lock_path, "a+")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        log(f"Baska bir EVIN ornegi calisiyor (kilit: {lock_path}); cikiliyor.")
+        return False
+    _LOCK_FH = fh  # surec boyunca acik tutulur, kilit boyle korunur
+    return True
+
+
+def _sigterm_handler(signum, frame):  # noqa: ARG001
+    log("SIGTERM alindi; state kaydedilip cikiliyor.")
+    if _SIG_STATE and _SIG_STATE_PATH is not None:
+        try:
+            save_state(_SIG_STATE_PATH, _SIG_STATE)
+        except Exception as e:  # noqa: BLE001
+            log(f"SIGTERM state kaydi basarisiz: {e}")
+    raise SystemExit(0)
+
+
 def main() -> int:
     global BATCH_SIZE
     ap = argparse.ArgumentParser(description="EVİN — OKX paper bot")
@@ -1952,9 +2022,16 @@ def main() -> int:
     script_dir = Path(__file__).resolve().parent
     state_path = Path(args.state) if args.state else script_dir / STATE_FILENAME
 
+    if not _acquire_lock(state_path):
+        return 1
+    signal.signal(signal.SIGTERM, _sigterm_handler)
+
     log("EVİN G20V baslatiliyor — PAPER ONLY, gercek para yok, API key yok.")
     log("DİKKAT: state_g20v.json yazar; canli botun state.json'una dokunmaz.")
     state = load_state(state_path)
+    global _SIG_STATE, _SIG_STATE_PATH
+    _SIG_STATE = state
+    _SIG_STATE_PATH = state_path
     log(f"Sanal bakiye: ${state['balance']:,.2f} | Acik pozisyon: {len(state['open_positions'])} "
         f"| Toplam islem: {state.get('total_trades', 0)}")
 
