@@ -1299,7 +1299,7 @@ def recalc_stats(state: dict) -> None:
     eq_vals = [float(x["equity"]) for x in state.get("equity_history", [])
                if isinstance(x, dict) and x.get("equity") is not None]
     _prev_peak = state.get("peak_equity")
-    peak = max([float(_prev_peak)] if _prev_peak is not None else []
+    peak = max(([float(_prev_peak)] if _prev_peak is not None else [])
                + eq_vals + [state["equity"]])
     state["peak_equity"] = round(peak, 2)
     max_dd = 0.0
@@ -1319,7 +1319,9 @@ def recalc_stats(state: dict) -> None:
         max_dd_pct = _dd_now / peak * 100 if peak else 0.0
     if _prev_dd is not None and float(_prev_dd) > max_dd:
         max_dd = float(_prev_dd)
-        max_dd_pct = max_dd / peak * 100 if peak else 0.0
+        _prev_dd_pct = (state.get("metrics") or {}).get("max_drawdown_pct")
+        max_dd_pct = (float(_prev_dd_pct) if _prev_dd_pct is not None
+                      else (max_dd / peak * 100 if peak else 0.0))
     state["metrics"]["max_drawdown"] = round(max_dd, 2)
     state["metrics"]["max_drawdown_pct"] = round(max_dd_pct, 2)
     state["metrics"]["peak_equity"] = round(peak, 2)
