@@ -47,10 +47,14 @@ jobs:
         run: python3 bot_g20v.py --once --scan-batches 1
 
       - name: state_g20v.json degistiyse repoya yaz
+        # Bot hata koduyla bitse bile state (ve varsa .bak yedegi)
+        # repoya yazilsin; is yine basarisiz gorunur (bot adimi kirmizi).
+        if: always()
         run: |
           git config user.name "EVIN Bot"
           git config user.email "evin-bot@users.noreply.github.com"
           git add state_g20v.json
+          git add state_g20v.json.bak-* 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Bot: state_g20v.json guncelle"
           # Push yarisi: collector ayni anda push ederse reddedilebilir.
           # 3 deneme: her seferinde pull --rebase + push, arada bekle.
