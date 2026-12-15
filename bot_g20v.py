@@ -1584,21 +1584,46 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             - pos["notional"] * FEE_RATE_ROUNDTRIP, 2)
         pos["unrealized_pnl_pct"] = round(pos["unrealized_pnl"] / pos["margin"] * 100, 2) if pos["margin"] else 0.0
 
-        # SL / TP — mumun high/low'u ile kontrol (kapanisi beklemeden)
-        if pos["direction"] == "LONG":
-            if low <= pos["stop_loss"]:
-                _close(pos, pos["stop_loss"], "STOP-LOSS")
-                continue
-            if high >= pos["take_profit"]:
-                _close(pos, pos["take_profit"], "TAKE-PROFIT")
-                continue
-        else:  # SHORT
-            if high >= pos["stop_loss"]:
-                _close(pos, pos["stop_loss"], "STOP-LOSS")
-                continue
-            if low <= pos["take_profit"]:
-                _close(pos, pos["take_profit"], "TAKE-PROFIT")
-                continue
+        # SL / TP — 1m mumlar kronolojik islenir; ilk dokunulan seviye
+        # gecerli olur. Ayni mumda ikisi de dokunulmussa muhafazakar
+        # SL onceligi uygulanir ve loglanir.
+        _hit = None
+        for _c in info.get("candles") or []:
+            if pos["direction"] == "LONG":
+                _sl = _c["low"] <= pos["stop_loss"]
+                _tp = _c["high"] >= pos["take_profit"]
+            else:
+                _sl = _c["high"] >= pos["stop_loss"]
+                _tp = _c["low"] <= pos["take_profit"]
+            if _sl and _tp:
+                log(f"  {pos.get('symbol')}: ayni 1m mumda TP+SL dokunusu; "
+                    f"muhafazakar SL onceligi.")
+                _hit = "STOP-LOSS"
+                break
+            if _sl:
+                _hit = "STOP-LOSS"
+                break
+            if _tp:
+                _hit = "TAKE-PROFIT"
+                break
+        if _hit is None:
+            # Mum verisi yoksa/anlik fiyat seviyeyi gectiyse ticker ile bak.
+            if pos["direction"] == "LONG":
+                if low <= pos["stop_loss"]:
+                    _hit = "STOP-LOSS"
+                elif high >= pos["take_profit"]:
+                    _hit = "TAKE-PROFIT"
+            else:
+                if high >= pos["stop_loss"]:
+                    _hit = "STOP-LOSS"
+                elif low <= pos["take_profit"]:
+                    _hit = "TAKE-PROFIT"
+        if _hit == "STOP-LOSS":
+            _close(pos, pos["stop_loss"], "STOP-LOSS")
+            continue
+        if _hit == "TAKE-PROFIT":
+            _close(pos, pos["take_profit"], "TAKE-PROFIT")
+            continue
         # Patron tasarimi: cikis sadece +$50 / -$20 / 24 saat.
         # (4H trend donusu cikisi kaldirildi.)
         # Max tutma suresi
@@ -1709,9 +1734,21 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
             # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
             # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
             post_entry = [c for c in candles if c["ts"] >= opened_ms]
-            high = max([ticker["last"]] + [c["high"] for c in post_entry])
-            low = min([ticker["last"]] + [c["low"] for c in post_entry])
-            price_by_inst[inst_id] = {"last": ticker["last"], "high": high, "low": low}
+            # Acilis dakikasindaki mum: mum acilis oncesi fiyatlari da
+            # icerebilir; high/low ile yanlis kapanis olmasin diye bu
+            # kismi mumda yalnizca kapanis degeri degerlendirilir.
+            # Boylece acilis sonrasi ayni dakikadaki dokunus kacmaz.
+            partial = [c for c in candles
+                       if c["ts"] < opened_ms < c["ts"] + 60_000]
+            seq = ([{"ts": c["ts"], "high": c["close"], "low": c["close"]}
+                    for c in partial]
+                   + [{"ts": c["ts"], "high": c["high"], "low": c["low"]}
+                      for c in post_entry])
+            seq.sort(key=lambda c: c["ts"])
+            high = max([ticker["last"]] + [c["high"] for c in seq])
+            low = min([ticker["last"]] + [c["low"] for c in seq])
+            price_by_inst[inst_id] = {"last": ticker["last"], "high": high,
+                                      "low": low, "candles": seq}
             time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
             log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
