@@ -112,6 +112,7 @@ VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 40               # sinyal icin en az mum sayisi
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
+GATES_ENABLED = False          # Patron karari 2026-12-15: kapilar kaldirildi, her gun islem
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
@@ -622,8 +623,11 @@ def fetch_daily_gates() -> dict:
         candles = candles[:-1]
     if len(candles) < 40:
         return {"adx": None, "atr": None, "atr_median": None,
-                "adx_open": False, "vol_open": False, "open": False,
-                "updated_at": now_iso(), "reason": "yetersiz 1D mum, guvenli mod"}
+                "adx_open": False, "vol_open": False,
+                "open": not GATES_ENABLED,
+                "updated_at": now_iso(),
+                "reason": ("kapilar kaldirildi (Patron karari)" if not GATES_ENABLED
+                           else "yetersiz 1D mum, guvenli mod")}
     highs = [c["high"] for c in candles]
     lows = [c["low"] for c in candles]
     closes = [c["close"] for c in candles]
@@ -643,11 +647,12 @@ def fetch_daily_gates() -> dict:
         "vol_gate_threshold": round(median_v * VOL_GATE_FACTOR, 2) if median_v is not None else None,
         "adx_open": adx_open,
         "vol_open": vol_open,
-        "open": bool(adx_open and vol_open),
+        "open": True if not GATES_ENABLED else bool(adx_open and vol_open),
         "updated_at": now_iso(),
-        "reason": ("kapilar acik" if (adx_open and vol_open)
-                   else ("ADX kapisi kapali" if not adx_open
-                         else "volatilite kapisi kapali")),
+        "reason": ("kapilar kaldirildi (Patron karari)" if not GATES_ENABLED
+                   else ("kapilar acik" if (adx_open and vol_open)
+                         else ("ADX kapisi kapali" if not adx_open
+                               else "volatilite kapisi kapali"))),
     }
 
 
@@ -1842,7 +1847,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         else:
             log(f"Kapilar alinamadi: {e} (onceki deger kullaniliyor, "
                 f"yas: {_gate_age_min:.0f} dk)")
-    gates_open = bool(gates.get("open", False))
+    gates_open = True if not GATES_ENABLED else bool(gates.get("open", False))
 
     # 2) Siradaki grup(lar)i tara
     u = state["universe"]
