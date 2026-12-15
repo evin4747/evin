@@ -17,6 +17,14 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   (VOL_GATE_FACTOR; 2026-12-15 kapı yumuşatma testiyle Patron kararı).
   Kapı kapalıysa hiç yeni işlem açılmaz; açık pozisyonlar yönetilmeye
   devam eder. Kapı değeri tanımsız/eksikse kapalı sayılır (güvenli mod).
+  Not: OKX bar="1D" mumu 16:00 UTC'de açılır (UTC+8 günü); kapı kararı
+  bu kapanışla değişir. Backtestler de aynı 1D mumunu kullandı, yani
+  canlı/backtest tutarlılığı var; 1Dutc'ye geçmek ikisini de değiştirir.
+- Ek giriş filtreleri (canlıda var, ilk backtestlerde yoktu):
+  spread > %0,20 ise girme; anlık ticker fiyatı sinyal kapanışından
+  0,5 ATR'den fazla saptıysa girme; giriş, sinyal mumu kapanışından
+  en fazla 25 dakika içinde olmalı; aynı 1H mumundan ikinci giriş yok
+  (pozisyon stop olsa bile).
 - Cikis (Patron tasarimi 2026-12-13): komisyon dahil +$50 net kar /
   -$20 net zarar; boyutlandirma 1,5 ATR = $20 olacak sekilde.
 - Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
@@ -24,11 +32,17 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
-Backtest sonuçları (10 coin, 90'ar gün, slippage yok):
+Backtest sonuçları (10 coin, 90'ar gün, slippage yok) — DİKKAT: eski
+konfigürasyona ait (10 coin evren, kapı faktörü 1,0, ek giriş
+filtreleri yok); güncel kuralları (tüm kripto evreni, kapı x0,9,
+spread/sapma/tazelik filtreleri) yansıtmaz:
   P1 ayı 2026-09-11→12-10: +$4.391 | P2 boğa 2026-06-02→08-30: -$1.026
   P3 ayı 2026-01-01→03-31: +$5.313 | OOS yavaş ayı 2025-09→11: -$368
   4 pencere toplamı +$8.310. 4 pencerenin 2'sinde negatif — strateji
   sağlam değil, ileri test (paper) kararı Patron'un.
+Evren uyarısı: likidite testinde tüm evren -$22.869, top-20 +$3.302
+çıkmıştı; buna rağmen Patron kararıyla (2026-12-13) tüm kripto evreni
+taranıyor. Bu bilinçli bir karar, unutulmuş filtre değil.
 
 Canli bot.py'den farklar (bilincli, backtest sadakati icin):
 - EMA kesişimi + momentum sinyali YOK; sinyal 1H kırılımdır.
@@ -248,27 +262,39 @@ def _candles_throttle() -> None:
 
 
 def okx_get(path: str, params: dict | None = None) -> dict:
-    """OKX public GET. API key gerekmez. Hata olursa exception firlatir."""
+    """OKX public GET. API key gerekmez.
+
+    Gecici hatalarda (429, 5xx, zaman asimi/baglanti) en fazla 3 deneme,
+    artan bekleme (1 sn, 2 sn). Diger 4xx ve OKX is hatalarinda
+    (code != "0") yeniden deneme yok, exception firlatilir."""
     url = BASE_URL + path
     is_rubik = path.startswith("/api/v5/rubik/")
     is_candles = path == "/api/v5/market/candles"
-    if is_rubik:
-        _rubik_throttle(path)
-    elif is_candles:
-        _candles_throttle()
-    r = requests.get(url, params=params or {}, timeout=TIMEOUT)
-    if (is_rubik or is_candles) and r.status_code == 429:
-        time.sleep(1.0)
+    last_exc: Exception | None = None
+    for attempt in range(3):
         if is_rubik:
             _rubik_throttle(path)
-        else:
+        elif is_candles:
             _candles_throttle()
-        r = requests.get(url, params=params or {}, timeout=TIMEOUT)
-    r.raise_for_status()
-    data = r.json()
-    if data.get("code") != "0":
-        raise RuntimeError(f"OKX hatasi {path}: {data.get('msg')} (code={data.get('code')})")
-    return data
+        try:
+            r = requests.get(url, params=params or {}, timeout=TIMEOUT)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            last_exc = e
+            if attempt < 2:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            raise
+        if r.status_code == 429 or r.status_code >= 500:
+            if attempt < 2:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+        r.raise_for_status()
+        data = r.json()
+        if data.get("code") != "0":
+            raise RuntimeError(
+                f"OKX hatasi {path}: {data.get('msg')} (code={data.get('code')})")
+        return data
+    raise last_exc or RuntimeError(f"OKX istegi basarisiz: {path}")
 
 
 def fetch_universe() -> list[dict]:
@@ -1249,6 +1275,38 @@ def recalc_stats(state: dict) -> None:
     state["equity"] = round(state["balance"] + unreal, 2)
     state["total_pnl"] = round(state["equity"] - START_BALANCE, 2)
     state["total_pnl_pct"] = round(state["total_pnl"] / START_BALANCE * 100, 2) if START_BALANCE else 0.0
+    # Metrikler: trades_history (son 2000 kapanis) uzerinden.
+    hist_pnls = [float(t["pnl"]) for t in state.get("trades_history", [])
+                 if isinstance(t, dict) and t.get("pnl") is not None]
+    gross_win = sum(x for x in hist_pnls if x > 0)
+    gross_loss = -sum(x for x in hist_pnls if x < 0)
+    win_pnls = [x for x in hist_pnls if x > 0]
+    loss_pnls = [x for x in hist_pnls if x < 0]
+    state["metrics"] = {
+        # Kayip yoksa profit factor tanimsiz -> None (JSON'da inf yok)
+        "profit_factor": (round(gross_win / gross_loss, 3)
+                          if gross_loss > 0 else None),
+        "avg_win": round(sum(win_pnls) / len(win_pnls), 2) if win_pnls else 0.0,
+        "avg_loss": round(sum(loss_pnls) / len(loss_pnls), 2) if loss_pnls else 0.0,
+        "gross_win": round(gross_win, 2),
+        "gross_loss": round(gross_loss, 2),
+        "trades_in_metrics": len(hist_pnls),
+        "updated_at": now_iso(),
+    }
+    # Max drawdown: equity_history (son 500 tur) zirve-dip farki.
+    eq_vals = [float(x["equity"]) for x in state.get("equity_history", [])
+               if isinstance(x, dict) and x.get("equity") is not None]
+    peak = None
+    max_dd = 0.0
+    max_dd_pct = 0.0
+    for v in eq_vals:
+        peak = v if peak is None else max(peak, v)
+        dd = peak - v
+        if dd > max_dd:
+            max_dd = dd
+            max_dd_pct = dd / peak * 100 if peak else 0.0
+    state["metrics"]["max_drawdown"] = round(max_dd, 2)
+    state["metrics"]["max_drawdown_pct"] = round(max_dd_pct, 2)
 
 
 def check_daily_reset(state: dict) -> None:
@@ -1542,12 +1600,13 @@ def build_market(state: dict, coins: list[dict]) -> list[dict]:
     return out
 
 
-def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dict]:
-    """Bir dongu: acik pozisyonlari kontrol et + siradaki grup(lar)i tara."""
-    check_daily_reset(state)
-    tradable = [c for c in coins if c["liquid"]]
+def fetch_open_position_prices(state: dict) -> dict[str, dict]:
+    """Acik pozisyonlarin anlik fiyatini + 1m high/low araligini cek.
 
-    # 1) Acik pozisyonlarin fiyatini her kosulda cek; tradable bos olsa da yonet.
+    Evren taramasindan bagimsizdir: evren cekimi basarisiz olsa bile
+    SL/TP/24 saat kontrolu bu fiyatlarla yapilir. Fiyati alinamayan
+    pozisyon price_by_inst'a girmez; manage_open_positions sayacla
+    kaydeder (price_missing)."""
     price_by_inst: dict[str, dict] = {}
     open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
     for inst_id in open_ids:
@@ -1583,6 +1642,37 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
             log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
+
+    return price_by_inst
+
+
+def manage_positions_only(state: dict) -> None:
+    """Evren cekilemediginde: sadece acik pozisyonlari yonet.
+
+    Yeni giris acilmaz, tarama yapilmaz; SL/TP/24 saat kontrolu,
+    istatistik ve equity gecmisi guncellenir. State kaydini cagiran
+    yapar."""
+    check_daily_reset(state)
+    price_by_inst = fetch_open_position_prices(state)
+    manage_open_positions(state, price_by_inst)
+    recalc_stats(state)
+    _eh = state.get("equity_history") or []
+    _eh.append({"t": now_iso(), "equity": state.get("equity", START_BALANCE)})
+    state["equity_history"] = _eh[-500:]
+    daily_start = state.get("daily_start_equity", START_BALANCE)
+    state["daily_pnl"] = round(state.get("equity", START_BALANCE) - daily_start, 2)
+    log(f"Evren yok: sadece pozisyon yonetimi yapildi "
+        f"(acik: {len(state['open_positions'])}, equity: ${state['equity']:,.2f})")
+
+
+def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dict]:
+    """Bir dongu: acik pozisyonlari kontrol et + siradaki grup(lar)i tara."""
+    check_daily_reset(state)
+    tradable = [c for c in coins if c["liquid"]]
+
+    # 1) Acik pozisyonlarin fiyatini her kosulda cek; tradable bos olsa da yonet.
+    price_by_inst = fetch_open_position_prices(state)
+    open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
 
     # Gunluk kapilar (BTC 1D ADX + ATR ortanca): 30 dakikada bir tazele.
     gates = state.get("gates") or {}
@@ -1853,9 +1943,20 @@ def main() -> int:
     try:
         coins = refresh_universe(state)
     except Exception as e:  # noqa: BLE001
-        log(f"Evren cekilemedi: {e}")
-        return 1
-    save_state(state_path, state)
+        # Evren yok diye acik pozisyonlar yonetimsiz kalmasin:
+        # fiyatlari cekip SL/TP/24 saat kontrolu yap, state'i kaydet.
+        log(f"Evren cekilemedi: {e} — pozisyon yonetimi yine de yapiliyor.")
+        coins = []
+        try:
+            manage_positions_only(state)
+        except Exception as e2:  # noqa: BLE001
+            log(f"Pozisyon yonetimi de basarisiz: {e2}")
+        save_state(state_path, state)
+        if args.once:
+            log("Tek dongu (evrensiz) bitti; yeni giris acilmadi.")
+            return 0
+    else:
+        save_state(state_path, state)
 
     if args.once:
         try:
@@ -1876,8 +1977,16 @@ def main() -> int:
     while True:
         try:
             if time.time() - last_refresh > UNIVERSE_REFRESH_MINUTES * 60:
-                coins = refresh_universe(state)
-                last_refresh = time.time()
+                try:
+                    coins = refresh_universe(state)
+                    last_refresh = time.time()
+                except Exception as e:  # noqa: BLE001
+                    log(f"Evren yenilenemedi: {e} — bu tur sadece "
+                        f"pozisyon yonetimi yapiliyor.")
+                    manage_positions_only(state)
+                    save_state(state_path, state)
+                    time.sleep(args.interval)
+                    continue
             run_cycle(state, coins, scan_batches=1)
             save_state(state_path, state)
         except KeyboardInterrupt:
