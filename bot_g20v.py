@@ -1429,15 +1429,32 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     # A boyutlandirma: notional 1,5 ATR = $20 olacak sekilde secilir;
     # toplam marjin equity'yi gecemez (max 30 pozisyon siniri ayrica var).
     used_margin = sum(p.get("margin", 0) for p in state["open_positions"])
-    if used_margin + margin > equity * 1.00:
-        log(f"  {symbol}: marjin limiti dolu, islem acilmadi.")
-        return None
+    # Kismi marjin: bos marjin istenen boyuta yetmiyorsa islem tamamen
+    # reddedilmez; pozisyon kalan marjine gore orantili kuculur ve
+    # $ hedefleri de ayni oranda kuculur (-$20/+$50 orani korunur).
+    # Olcek %25'in altina inerse (risk <$5) anlamsiz boyut sayilir,
+    # islem acilmaz.
+    size_scale = 1.0
+    free_margin = equity * 1.00 - used_margin
+    if margin > free_margin:
+        size_scale = free_margin / margin if margin > 0 else 0.0
+        if size_scale < 0.25:
+            log(f"  {symbol}: bos marjin cok az "
+                f"(${free_margin:,.0f}), islem acilmadi.")
+            return None
+        notional *= size_scale
+        margin = notional / LEVERAGE
+        log(f"  {symbol}: marjin kismi, pozisyon %{size_scale * 100:.0f} "
+            f"boyutla aciliyor (notional=${notional:,.0f}).")
     direction = signal["signal"]  # LONG / SHORT
     # TP/SL fiyatlari NET +$50 / -$20 verecek sekilde: kapanis PnL'i
     # brut - komisyon oldugu icin brut hedefler komisyon kadar kaydirilir.
     fee = notional * FEE_RATE_ROUNDTRIP
-    tp_pct = (TP_USD + fee) / notional
-    sl_pct = max(SL_USD - fee, 1.0) / notional
+    # Kucultulmus boyutta $ hedefleri orantili kuculur; oran korunur.
+    tp_usd = TP_USD * size_scale
+    sl_usd = SL_USD * size_scale
+    tp_pct = (tp_usd + fee) / notional
+    sl_pct = max(sl_usd - fee, 0.01) / notional
     if direction == "LONG":
         sl = entry * (1 - sl_pct)
         tp = entry * (1 + tp_pct)
@@ -1461,6 +1478,9 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         "current_price": round(entry, 8),
         "unrealized_pnl": 0.0,
         "unrealized_pnl_pct": 0.0,
+        "tp_usd": round(tp_usd, 2),
+        "sl_usd": round(sl_usd, 2),
+        "size_scale": round(size_scale, 4),
     }
     state["open_positions"].append(pos)
     log(f"  ACILDI {symbol} {direction} giris={entry} qty={qty:.4f} "
@@ -1718,6 +1738,23 @@ def manage_positions_only(state: dict) -> None:
         f"(acik: {len(state['open_positions'])}, equity: ${state['equity']:,.2f})")
 
 
+def _mark_unscanned(state: dict, symbol: str, open_ids: list,
+                    why: str) -> None:
+    """Taranamayan coinin eski sinyali panelde guncel gorunmesin:
+    kayit BEKLE + taranamadi olarak isaretlenir. Acik pozisyon
+    coinlerinin kaydi korunur (dokunulmaz)."""
+    rec = state.get("signals", {}).get(symbol)
+    if rec is None:
+        return
+    if any(p["symbol"] == symbol for p in state.get("open_positions", [])):
+        return
+    rec["signal"] = "BEKLE"
+    rec["taranamadi"] = True
+    rec["stale"] = True
+    rec["filtered"] = True
+    rec["filter_reason"] = f"TARANAMADI: {why}"
+
+
 def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dict]:
     """Bir dongu: acik pozisyonlari kontrol et + siradaki grup(lar)i tara."""
     check_daily_reset(state)
@@ -1798,8 +1835,11 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                     coin, candles, info = fut.result()
                 except Exception as e:  # noqa: BLE001
                     log(f"  {coin['symbol']} taranamadi: {e}")
+                    _mark_unscanned(state, coin["symbol"], open_ids, str(e))
                     continue
                 if info is None:
+                    _mark_unscanned(state, coin["symbol"], open_ids,
+                                    "analiz verisi yok")
                     continue
                 # DUZELTME: Acik pozisyonu olan coinlerin 1m high/low verisini
                 # 1H tarama mumuyla EZME! Sadece acik pozisyonu olmayanlara yaz.
