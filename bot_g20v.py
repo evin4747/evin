@@ -13,9 +13,10 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
 - Hacim onayı: kırılım mumu hacmi >= son 20 mumun ortalama hacminin 1,5 katı.
 - 4H ADX(14) >= 25 olmalı.
 - Günlük kapılar (BTC 1D, son tamamlanmış günden — ileriye bakma yok):
-  ADX(14) >= 20 VE ATR(14) > önceki 20 günün ATR ortancası.
+  ADX(14) >= 20 VE ATR(14) > önceki 20 günün ATR ortancası x 0,9
+  (VOL_GATE_FACTOR; 2026-12-15 kapı yumuşatma testiyle Patron kararı).
   Kapı kapalıysa hiç yeni işlem açılmaz; açık pozisyonlar yönetilmeye
-  devam eder. Kapı değeri tanımsızsa (ısınma) açık sayılır.
+  devam eder. Kapı değeri tanımsız/eksikse kapalı sayılır (güvenli mod).
 - Cikis (Patron tasarimi 2026-12-13): komisyon dahil +$50 net kar /
   -$20 net zarar; boyutlandirma 1,5 ATR = $20 olacak sekilde.
 - Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
@@ -38,11 +39,9 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - SL/TP sabit dolar: +$50 / -$20 net (komisyon dahil). Max tutma 24 saat.
 - Sinyal/trend donusuyle kapanis YOK; cikis +$50 / -$20 / 24 saat.
-- Evren (2026-12-11 degisiklik, backtest_liq1.py): kripto-only USDT-SWAP,
-  trailing 24s USDT hacimde ilk 20 coin. Once tum likit evren taraniyordu;
-  backtest tum evrenle -$22.869, top 20 ile +$3.302 verdi (4 pencere
-  toplami) — Patron onayiyla top 20'ye gecildi. Kripto-disi perplar
-  (144 sembol bloklist) ve ilk 20 disi coinler izleme listesinde kalir.
+- Evren (Patron tasarimi 2026-12-13): OKX siniflandirmasiyla (instCategory
+  == "1") tum kripto USDT-SWAP coinleri, hacim siniri yok. Kripto-disi
+  perplar (hisse/ETF/emtia; bloklist yedek) izleme listesinde kalir.
   Acik pozisyonlar evren filtresine takilmaz, yonetilmeye devam eder.
 - SL/TP takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
   zaten 1m uçlarını kapsadığı için backtestteki 1H kontrolüyle aynı
@@ -61,6 +60,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 import threading
 import time
@@ -91,7 +91,6 @@ CANDLE_LIMIT = 100
 BREAKOUT_N = 20                # kırılım penceresi (mum)
 ATR_N = 14
 ATR_MULT = 1.5                 # stop mesafesi = ATR x 1,5
-TP_MULT = 2.0                  # hedef mesafesi = stop mesafesinin 2 kati
 ADX_MIN = 25.0                 # 4H ADX(14) >= 25
 VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 40               # sinyal icin en az mum sayisi
@@ -103,7 +102,7 @@ STATE_FILENAME = "state_g20v.json"
 # --- Patron tasarimi (2026-12-13): butun coinler, +$50 / -$20 ---------
 # Patron'un karari: eski sistem gibi butun kripto coinler analiz edilsin,
 # kac islem olursa olsun; islem +$50 kar gorunce kapansin, -$20 zararda
-# kapansin. Pozisyon limiti Muse'a birakildi: max 20 acik pozisyon,
+# kapansin. Pozisyon limiti: max 30 acik pozisyon (Patron 2026-12-14),
 # tur basina en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
 # Boyutlandirma (backtest_patron1 sonrasi A tipi): notional, 1.5
 # ATR'lik hareket ~$20 edecek sekilde secilir (ATR_RISK_USD=20);
@@ -139,18 +138,17 @@ BATCH_SIZE = 600  # tum evren tek grupta taranir (Patron tasarimi: butun coinler
 LOOP_INTERVAL = 30             # saniye
 UNIVERSE_REFRESH_MINUTES = 60
 
-# --- Likidite filtresi (2026-12-11, backtest_liq1.py) -------------------
-# Evren: kripto-only USDT-SWAP, trailing 24s USDT hacimde ILK 20 coin.
-# Backtest (4 pencere toplami): tum evren -$22.869, kripto top 50 -$2.251,
-# kripto top 20 +$3.302. Filtre 4 pencerenin 4'unde de iyilestirdi ama
-# top 20 bile 2 pencerede kaybetti (PF en fazla 1,21) — saglam kenar
-# degil, en az kotu secenek; sanal ileri test devam ediyor.
+# --- Evren (Patron tasarimi 2026-12-13) --------------------------------
+# Tum kripto USDT-SWAP coinleri taranir (UNIVERSE_TOP_N = 0, hacim
+# siniri yok); kripto-disi urunler OKX siniflandirmasi + bloklist ile
+# disarida kalir. (Eski top-20 likidite filtresi Patron karariyla
+# kaldirildi.)
 # NON_CRYPTO_BLOCKLIST: backtest_liq1_result.json
 # p*_universe.non_crypto_blocked birlesimi (147 sembol) — hisse/ETF/
 # emtia/forex perpetual'lari. Bloklistteki coinler izleme listesine
 # duser, yeni giris alamaz. ACIK POZISYONLAR bu filtreye takilmaz:
 # run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/TP/
-# trend donusu/max sure); bloklanan coinlerdeki pozisyonlar da
+# max sure; trend donusu kapanisi kaldirildi); bloklanan coinlerdeki pozisyonlar da
 # yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
 UNIVERSE_TOP_N = 0  # 0 = sinir yok, butun kripto coinler (Patron tasarimi 2026-12-13)
 NON_CRYPTO_BLOCKLIST = frozenset({
@@ -196,11 +194,8 @@ NON_CRYPTO_BLOCKLIST = frozenset({
 
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
-# Acik pozisyon yonetimi (SL / TP / sinyal donusu / max sure) degismez.
-# Cekirdek coinler (hacim siralamasinda zaten en ustteler; testte
-# ilk grupta olduklarini garanti etmek icin ayrica tutulur)
-CORE_SYMBOLS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE",
-                "ADA", "AVAX", "LINK", "LTC", "DOT", "NEAR"]
+# Acik pozisyon yonetimi (SL / TP / max sure) degismez; sinyal/trend
+# donusuyle kapanis yoktur (kaldirildi).
 
 
 def now_iso() -> str:
@@ -343,8 +338,8 @@ def fetch_universe() -> list[dict]:
         })
     coins.sort(key=lambda c: c["vol_usdt_24h"], reverse=True)
     # Patron tasarimi (2026-12-13): butun kripto coinler isleme uygun
-    # (hacim >= $1M, yeni listeleme degil). Sadece kripto-disi urunler
-    # (hisse/ETF/emtiya perplari) bloklist ile disarida kalir.
+    # (hacim siniri yok; 7 gunden yeni listeleme haric). Kripto-disi
+    # urunler OKX siniflandirmasi + bloklist ile disarida kalir.
     for c in coins:
         if c["instId"] in NON_CRYPTO_BLOCKLIST:
             c["liquid"] = False
@@ -1045,6 +1040,11 @@ def default_state() -> dict:
         "daily_loss_limit_hit": False,
         "open_positions": [],
         "recent_trades": [],
+        # Tam islem gecmisi (son 2000 kapanis, en yeni basta);
+        # recent_trades panel icin 50 ile sinirli kalir.
+        "trades_history": [],
+        # Fiyati alinamayan acik pozisyon sayaci (sessiz atlama yok).
+        "price_missing": {"count": 0, "last_at": None, "last_symbol": None},
         # Omurluk sayac: recent_trades 50 ile sinirli oldugu icin
         # toplam islem / kazanma orani pencereden dusen islemleri
         # kaybediyordu. lifetime hic sifirlanmaz ve liste kesilmesinden
@@ -1110,6 +1110,22 @@ def default_state() -> dict:
     }
 
 
+def _backup_state_file(path: Path, reason: str) -> None:
+    """State sifirlanmadan once eski dosyayi zaman damgali yedege kopyala.
+    Var olan yedeğin uzerine yazilmaz; sessiz veri kaybi olmasin."""
+    try:
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        bak = path.with_name(f"{path.name}.bak-{ts}")
+        n = 1
+        while bak.exists():
+            bak = path.with_name(f"{path.name}.bak-{ts}-{n}")
+            n += 1
+        shutil.copy2(path, bak)
+        log(f"State yedeklendi ({reason}): {bak.name}")
+    except Exception as e:  # noqa: BLE001
+        log(f"State yedegi alinamadi ({reason}): {e}")
+
+
 def load_state(path: Path) -> dict:
     if path.exists():
         try:
@@ -1121,8 +1137,10 @@ def load_state(path: Path) -> dict:
                 # sanal bakiyeyle sifirdan baslanir.
                 log(f"Surum degisti ({st.get('version')} -> {STATE_VERSION}): "
                     "yeni sayfa, state sifirlandi.")
+                _backup_state_file(path, "surum degisikligi")
                 return default_state()
             had_lifetime = isinstance(st.get("lifetime"), dict)
+            had_history = isinstance(st.get("trades_history"), list)
             # eski state ile uyumluluk: eksik alanlari tamamla
             base = default_state()
             for k, v in base.items():
@@ -1137,12 +1155,20 @@ def load_state(path: Path) -> dict:
             for k, v in base["lifetime"].items():
                 st["lifetime"].setdefault(k, v)
             for key, default in (("open_positions", []), ("recent_trades", []),
+                                 ("trades_history", []),
                                  ("signals", {}), ("entered_candles", {}),
                                  ("market", []), ("feed", [])):
                 if not isinstance(st.get(key), type(default)):
                     st[key] = default.copy()
             if not isinstance(st.get("risk"), dict):
                 st["risk"] = {}
+            if not isinstance(st.get("price_missing"), dict):
+                st["price_missing"] = {"count": 0, "last_at": None,
+                                       "last_symbol": None}
+            if not had_history:
+                # Ilk yukseltme: eldeki recent_trades ile tohumla;
+                # pencereden dusmus eski islemler bilinmiyor, uydurulmuyor.
+                st["trades_history"] = list(st.get("recent_trades") or [])
             if not had_lifetime:
                 # Ilk yukseltme: mevcut state'ten tohumla. O anki
                 # total/winning/losing degerleri 50'lik pencereden
@@ -1167,6 +1193,7 @@ def load_state(path: Path) -> dict:
             return st
         except Exception as e:  # noqa: BLE001
             log(f"state_g20v.json okunamadi ({e}), sifirdan baslaniyor.")
+            _backup_state_file(path, "okunamayan state")
     return default_state()
 
 
@@ -1291,8 +1318,8 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     notional = min(notional, equity * LEVERAGE * 0.5)
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
-    # Bu ayarlarla (risk %1, SL %1, 10x) bir pozisyon $1.000 marjin ister;
-    # pratikte en fazla 10 pozisyon acilir, fazlasi marjin yetmedigi icin acilmaz.
+    # A boyutlandirma: notional 1,5 ATR = $20 olacak sekilde secilir;
+    # toplam marjin equity'yi gecemez (max 30 pozisyon siniri ayrica var).
     used_margin = sum(p.get("margin", 0) for p in state["open_positions"])
     if used_margin + margin > equity * 1.00:
         log(f"  {symbol}: marjin limiti dolu, islem acilmadi.")
@@ -1359,6 +1386,10 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
     }
     state["recent_trades"].insert(0, trade)
     state["recent_trades"] = state["recent_trades"][:50]
+    # Tam gecmis: son 2000 kapanis saklanir (ileri test analizi icin).
+    history = state.setdefault("trades_history", [])
+    history.insert(0, trade)
+    state["trades_history"] = history[:2000]
     # omurluk sayac: liste kesilmesinden etkilenmez, hic sifirlanmaz
     lt = state.setdefault("lifetime", {
         "total_trades": 0, "winning_trades": 0, "losing_trades": 0,
@@ -1383,19 +1414,28 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
     return trade
 
 
-def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
-                          trend4h_by_inst: dict[str, str] | None = None) -> None:
-    """Acik pozisyonlari SL/TP, 4H trend donusu ve max sure ile kontrol et.
-    (Backtest: trend donusu kapanisi var, sinyal donusu kapanisi yok.)
+def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
+    """Acik pozisyonlari SL/TP ve max sure (24 saat) ile kontrol et.
+    (Trend/sinyal donusu kapanisi kaldirildi; cikis +$50/-$20/24 saat.)
     Kontrol edilen pozisyon sayisi + kapanis nedenleri state['close_manager']
     alanina yazilir; paneldeki close_position modulu bu gercek veriden
     beslenir (sahte oy yok)."""
     checked = 0
     closed = 0
+    price_missing_run = 0
     reasons: dict[str, int] = {}
     for pos in list(state["open_positions"]):
         info = price_by_inst.get(pos["instId"])
         if not info:
+            # Fiyat yoksa pozisyon bu tur kontrol edilemez; sessizce
+            # atlama yerine sayac + son zaman state'e yazilir, loglanir.
+            price_missing_run += 1
+            pm = state.setdefault("price_missing", {"count": 0})
+            pm["count"] = int(pm.get("count") or 0) + 1
+            pm["last_at"] = now_iso()
+            pm["last_symbol"] = pos.get("symbol")
+            log(f"  {pos.get('symbol')}: fiyat yok, pozisyon bu tur "
+                f"kontrol edilemedi (toplam {pm['count']}).")
             continue
         checked += 1
 
@@ -1437,6 +1477,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict],
 
     # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
     state["close_manager"] = {"checked": checked, "closed": closed,
+                              "price_missing": price_missing_run,
                               "reasons": reasons, "updated_at": now_iso()}
 
 
@@ -1559,8 +1600,29 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 f"ortanca={gates.get('atr_median')} -> {'ACIK' if gates.get('open') else 'KAPALI'} "
                 f"({gates.get('reason')})")
     except Exception as e:  # noqa: BLE001
-        log(f"Kapilar alinamadi: {e} (onceki deger kullaniliyor)")
-        gates = state.get("gates") or {"open": False, "reason": "kapi verisi yok, guvenli mod"}
+        # Bayat kapı verisiyle islem acma: mevcut deger 26 saatten
+        # eskiyse (veya zaman damgasi yoksa) kapilar kapali sayilir
+        # (guvenli mod); taze ise onceki deger kullanilir.
+        _gate_age_min = None
+        _g_last = gates.get("updated_at")
+        if _g_last:
+            try:
+                import datetime as _dt2
+                _gate_age_min = (_dt2.datetime.now(_dt2.timezone.utc)
+                                 - _dt2.datetime.fromisoformat(
+                                     _g_last.replace("Z", "+00:00"))
+                                 ).total_seconds() / 60
+            except Exception:  # noqa: BLE001
+                _gate_age_min = None
+        if _gate_age_min is None or _gate_age_min > 26 * 60:
+            log(f"Kapilar alinamadi: {e}; onceki deger bayat/yok "
+                f"(yas: {_gate_age_min} dk), kapilar KAPALI (guvenli mod).")
+            gates = {**gates, "open": False, "adx_open": False,
+                     "vol_open": False, "stale": True,
+                     "reason": "kapi verisi bayat/alınamadi, guvenli mod"}
+        else:
+            log(f"Kapilar alinamadi: {e} (onceki deger kullaniliyor, "
+                f"yas: {_gate_age_min:.0f} dk)")
     gates_open = bool(gates.get("open", False))
 
     # 2) Siradaki grup(lar)i tara
@@ -1639,12 +1701,12 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             for sym, extra in ex.map(_extra, extra_syms):
                 if extra:
                     state["signals"].setdefault(sym, {}).update(extra)
-    # Bayat sinyal temizligi (2026-12-12): evren top 20'ye daraldiktan
-    # sonra state["signals"] eski 250+ coini tutmaya devam ediyordu;
-    # panel modul oylari bayat kayitlardan hesaplaniyordu. Her turda
-    # sinyaller tradable (ilk 20) + acik pozisyon sembolleriyle
-    # sinirlanir. Acik pozisyon sembollerinin kaydi korunur (panelde
-    # pozisyon coinleri gorunmeye devam etsin diye).
+    # Bayat sinyal temizligi: state["signals"] evrenden dusmus coinleri
+    # tutmaya devam ederse panel modul oylari bayat kayitlardan
+    # hesaplanir. Her turda sinyaller tum kripto evreni (tradable) +
+    # acik pozisyon sembolleriyle sinirlanir. Acik pozisyon
+    # sembollerinin kaydi korunur (panelde pozisyon coinleri
+    # gorunmeye devam etsin diye).
     # Patron tasarimi: taranan butun coinlerin sinyali state'de kalir
     # (panelde tarama sayisi ve modul oylari gercek evreni gostersin).
     keep_syms = {c["symbol"] for c in tradable}
@@ -1678,7 +1740,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                 continue
             if any(p["symbol"] == sym for p in state["open_positions"]):
                 continue
-            # Giris tazeligi: sinyal mumu kapanisindan 15 dk gectiyse
+            # Giris tazeligi: sinyal mumu kapanisindan 25 dk gectiyse
             # veya bu mumla zaten girildiyse girme (ayni sinyalden
             # tekrar giris / gec giris engeli).
             guard_ok, guard_why = entry_guard(state, sym, sig)
@@ -1768,7 +1830,7 @@ def main() -> int:
     ap.add_argument("--once", action="store_true", help="Tek dongu yap, cik")
     ap.add_argument("--scan-batches", type=int, default=1, help="Tek dongude taranacak grup sayisi (varsayilan 1)")
     ap.add_argument("--interval", type=int, default=LOOP_INTERVAL, help="Dongu arasi saniye (varsayilan 30)")
-    ap.add_argument("--batch-size", type=int, default=BATCH_SIZE, help="Grup basina coin sayisi (varsayilan 20)")
+    ap.add_argument("--batch-size", type=int, default=BATCH_SIZE, help=f"Grup basina coin sayisi (varsayilan {BATCH_SIZE})")
     args = ap.parse_args()
 
     if args.batch_size < 1:
