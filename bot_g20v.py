@@ -76,6 +76,7 @@ import math
 import os
 import shutil
 import signal
+import statistics
 import sys
 import threading
 import time
@@ -616,8 +617,6 @@ def fetch_daily_gates() -> dict:
     Doner: {adx, atr, atr_median, adx_open, vol_open, open, updated_at}.
     Veri eksik/tanimsizsa kapilar KAPALI sayilir (Patron karari 2026-12-14:
     eksik veride yeni islem acilmaz; acik pozisyonlar yonetilmeye devam eder)."""
-    import bisect
-    import statistics
     candles = fetch_candles("BTC-USDT-SWAP", limit=100, bar="1D")
     if candles and not candles[-1].get("confirm", True):
         candles = candles[:-1]
@@ -1262,8 +1261,8 @@ def recalc_stats(state: dict) -> None:
     """Kapanan islemlerden istatistikleri yeniden hesapla.
     Toplam islem / kazanma orani OMURLUK sayactan gelir; recent_trades
     50 ile sinirli oldugu icin pencereden hesaplansaydi eski islemler
-    kaybolurdu. trades_per_hour ve avg_hold_seconds pencere bazlidir,
-    recent_trades'ten hesaplanmaya devam eder."""
+    kaybolurdu. trades_per_hour ve avg_hold_seconds tam gecmisten
+    (trades_history) hesaplanir; yoksa recent_trades'e duser."""
     trades = state.get("recent_trades", [])
     lt = state.get("lifetime")
     if isinstance(lt, dict) and lt.get("total_trades"):
@@ -1290,12 +1289,14 @@ def recalc_stats(state: dict) -> None:
             (1 - abs(longs - shorts) / total) * 100, 2)
     else:
         state["both_directions_pct"] = 0.0
-    # son 1 saatteki islem
+    # son 1 saatteki islem + ortalama tutma: tam gecmisten (son 50
+    # penceresi saatte 50'den cok kapanista eksik sayardi)
+    hist = state.get("trades_history") or trades
     now_ms = int(time.time() * 1000)
     state["trades_per_hour"] = sum(
-        1 for t in trades
+        1 for t in hist
         if t.get("closed_at_ms") and now_ms - t["closed_at_ms"] <= 3_600_000)
-    holds = [t.get("hold_seconds", 0) for t in trades if t.get("hold_seconds")]
+    holds = [t.get("hold_seconds", 0) for t in hist if t.get("hold_seconds")]
     state["avg_hold_seconds"] = round(sum(holds) / len(holds)) if holds else 0
     # toplam PnL = bakiye - baslangic + acik pozisyon gerceklesmemis PnL
     unreal = sum(p.get("unrealized_pnl", 0.0) for p in state.get("open_positions", []))
@@ -1733,12 +1734,11 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # Gunluk kapilar (BTC 1D ADX + ATR ortanca): 30 dakikada bir tazele.
     gates = state.get("gates") or {}
     try:
-        import datetime as _dt
         _last = gates.get("updated_at")
         _age_min = 9999
         if _last:
-            _age_min = (_dt.datetime.now(_dt.timezone.utc)
-                        - _dt.datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
+            _age_min = (datetime.now(timezone.utc)
+                        - datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
         if _age_min > 30 or gates.get("vol_gate_factor") != VOL_GATE_FACTOR or not gates.get("open") and gates.get("updated_at") is None:
             gates = fetch_daily_gates()
             state["gates"] = gates
@@ -1753,9 +1753,8 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         _g_last = gates.get("updated_at")
         if _g_last:
             try:
-                import datetime as _dt2
-                _gate_age_min = (_dt2.datetime.now(_dt2.timezone.utc)
-                                 - _dt2.datetime.fromisoformat(
+                _gate_age_min = (datetime.now(timezone.utc)
+                                 - datetime.fromisoformat(
                                      _g_last.replace("Z", "+00:00"))
                                  ).total_seconds() / 60
             except Exception:  # noqa: BLE001
