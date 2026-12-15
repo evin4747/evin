@@ -146,7 +146,7 @@ tr[data-sym]{cursor:pointer}
   <div class="brand"><div class="logo">E</div><div><h1>EVİN <span>// OKX BOT</span></h1><small>● 1H / 4H BREAKOUT · PAPER MODE</small></div></div>
   <div class="capital"><label>SERMAYE · BAKİYE</label><b id="capitalBig">—</b><small id="capitalSub">Equity — · PnL —</small></div>
   <div class="topstats">
-   <div class="ts"><label>BTC SPOT</label><b id="btcSpot">—</b></div>
+   <div class="ts"><label>BTC SWAP</label><b id="btcSpot">—</b></div>
    <div class="ts"><label>FAIR P (EMA 21)</label><b id="fairP">—</b></div>
    <div class="ts"><label>MODEL EDGE</label><b id="modelEdge">—</b></div>
    <div class="ts"><label>UTC</label><b id="utcClock">—</b></div>
@@ -161,7 +161,7 @@ tr[data-sym]{cursor:pointer}
  <div class="nshellhead">
   <span class="pulse" aria-label="canlı"></span>
   <div class="heading" id="topModTitle">◆ EVİN ORBIT · 44 AKTİF MODÜL</div>
-  <span class="livebadge">● CANLI ÇALIŞIYOR</span>
+  <span class="livebadge" id="liveBadge">● CANLI ÇALIŞIYOR</span>
   <div class="nshellmeta">
    <span>Son tarama: <b id="topModTime">—</b></span>
    <span><b id="topModAgo">—</b></span>
@@ -209,7 +209,7 @@ tr[data-sym]{cursor:pointer}
   </div>
  </section>
  <section class="card">
-  <div class="cardhead"><div><div class="heading">◆ BTC SPOT · LIVE MARKET CHART</div><div class="sub" id="chartSymbol">Seçili varlık · 1 saat</div></div><div class="sub">OKX · PAPER DATA</div></div>
+  <div class="cardhead"><div><div class="heading">◆ BTC SWAP · LIVE MARKET CHART</div><div class="sub" id="chartSymbol">Seçili varlık · 1 saat</div></div><div class="sub">OKX · PAPER DATA</div></div>
   <div class="chartinfo"><span>FİYAT <b id="chartPrice">—</b></span><span>EMA 9 <b id="ema9">—</b></span><span>EMA 21 <b id="ema21">—</b></span><span>YÖN <b id="direction">—</b></span><span id="chartNote" class="muted"></span></div>
   <div style="padding:0 10px"><svg id="chart" viewBox="0 0 900 300" role="img" aria-label="Mum grafik"><text x="450" y="190" text-anchor="middle" fill="#7c8793">Piyasa mum verisi bekleniyor…</text></svg></div>
   <div class="legend"><span style="color:var(--green)">🟢 Yükseliş</span><span style="color:var(--red)">🔴 Düşüş</span><span style="color:var(--blue)">🔵 EMA 9</span><span style="color:var(--gold)">🟡 EMA 21</span><span>Hacim</span></div>
@@ -320,6 +320,7 @@ function deriveModuleStatus(signals,d){
   const acc={}; ALL_MODULE_IDS.forEach(id=>acc[id]=blank());
   const lastVote={};
   entries.forEach(([sym,s])=>{
+    if(s.stale||s.taranamadi) return;
     const emaLong=s.ema9>s.ema21, emaShort=s.ema9<s.ema21;
     const momLong=(s.momentum_pct||0)>0, momShort=(s.momentum_pct||0)<0;
     const p9=(s.price||0)>(s.ema9||0), p21=(s.price||0)>(s.ema21||0);
@@ -463,7 +464,7 @@ function renderRisk(d,equity){
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
  if(h.length<2){svg.innerHTML='<text x="200" y="85" text-anchor="middle" fill="#7c8793" font-size="12">Henüz yeterli geçmiş yok</text>';$('eqSub').textContent='—';return}
- const W=400,H=170,pl=8,pr=52,pt=12,pb=14,pw=W-pl-pr,ph=H-pt-pb,start=h[0];
+ const W=400,H=170,pl=8,pr=52,pt=12,pb=14,pw=W-pl-pr,ph=H-pt-pb,start=10000;
  let mn=Math.min(...h,start),mx=Math.max(...h,start);const rg=(mx-mn)||1;mn-=rg*.1;mx+=rg*.1;
  const x=i=>pl+i/(h.length-1)*pw,y=v=>pt+(mx-v)/(mx-mn)*ph,last=h[h.length-1],col=last>=start?'#079b70':'#df4560';
  const line=h.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join(' ');
@@ -723,9 +724,9 @@ const NS_PILLS=[
   {t:'44 MODÜL', a:-Math.PI/2+0.4, c:'#f59e0b'},
   {t:'SİNYAL', a:-Math.PI/4, c:'#3b82f6'},
   {t:'10x KALDIRAÇ', a:0, c:'#3b82f6'},
-  {t:'STOP %1 · TP %2', a:Math.PI/4, c:'#3b82f6'},
+  {t:'-$20 · +$50', a:Math.PI/4, c:'#3b82f6'},
   {t:'BTC FİLTRE', a:Math.PI/2, c:'#3b82f6'},
-  {t:'120 DK · MAX 10', a:Math.PI*3/4, c:'#10b981'},
+  {t:'24 SA · MAX 30', a:Math.PI*3/4, c:'#10b981'},
   {t:'EXIT GUARD', a:Math.PI, c:'#10b981'},
 ];
 function nsPill(ctx,x,y,w,h,r){
@@ -840,7 +841,7 @@ function renderShell(d){
   const co=$('nsCornerOpen'); if(co) co.textContent=(d.open_positions||[]).length;
 }
 function renderEdgeDecision(d){
-  const sigs=Object.values(d.signals||{});
+  const sigs=Object.values(d.signals||{}).filter(s=>!s.stale&&!s.taranamadi);
   const longs=sigs.filter(s=>s.signal==='LONG').length, shorts=sigs.filter(s=>s.signal==='SHORT').length, waits=sigs.filter(s=>s.signal==='BEKLE').length;
   const tot=sigs.length||1;
   $('sigSub').textContent=sigs.length+' coin tarandı';
@@ -848,7 +849,7 @@ function renderEdgeDecision(d){
    <div class="drow"><span class="dl">LONG</span><b class="green">${longs} · %${(longs/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${longs/tot*100}%;background:var(--green)"></i></div>
    <div class="drow"><span class="dl">SHORT</span><b class="red">${shorts} · %${(shorts/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${shorts/tot*100}%;background:var(--red)"></i></div>
    <div class="drow"><span class="dl">BEKLE</span><b>${waits} · %${(waits/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${waits/tot*100}%;background:var(--muted)"></i></div>
-   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin. Karar, EMA 9/21 + momentum + hacim onayıyla verilir; tek modül değil, 44 modülün oyları toplanır.</div>`;
+   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin. İşlem kararı G20V kurallarıyla verilir: 1H 20 mum kırılımı, 4H trend onayı, ADX≥25, hacim≥1,5x ve BTC günlük kapıları. 44 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
   const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||5);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);
@@ -858,14 +859,14 @@ function renderEdgeDecision(d){
     w('EXIT / HEDGE',exit,'#df4560','Açık pozisyon doluluğu — max pozisyon payı')+
     `<div class="muted" style="margin-top:8px">SON KARARLAR</div>`+
     (trades.length?trades.map(t=>`<div class="drow"><span><b>${esc(t.symbol)}</b> ${esc(t.direction||'')}</span><span class="${(+t.pnl||0)>=0?'green':'red'}">$${Number(t.pnl||0).toFixed(2)} · ${esc(t.reason||'')}</span></div>`).join(''):'<div class="muted">Henüz kapanan işlem yok.</div>')+
-    `<div class="muted" style="margin-top:8px">Günlük limit: ${d.daily_loss_limit_hit?'<b class="red">DOLDU — yeni işlem yok</b>':'açık'} · Risk/işlem $${(d.risk&&d.risk.risk_per_trade_usd)||20} · Kaldıraç ${(d.risk&&d.risk.leverage)||5}x</div>`;
+    `<div class="muted" style="margin-top:8px">Günlük limit: ${d.daily_loss_limit_hit?'<b class="red">DOLDU — yeni işlem yok</b>':(Number((d.risk&&d.risk.daily_max_loss_pct)||0)>0?'açık':'LİMİT YOK')} · Risk/işlem $${(d.risk&&d.risk.risk_per_trade_usd)||20} · Kaldıraç ${(d.risk&&d.risk.leverage)||5}x</div>`;
 }
 function render(d){
   STATE=d;
   const pos=d.open_positions||[],wins=+(d.winning_trades||0),losses=+(d.losing_trades||0),total=+(d.total_trades||0);
   const open=pos.reduce((s,p)=>s+(+p.unrealized_pnl||0),0),equity=+(d.equity||0);
   const btcRaw=(d.signals||{}).BTC||{};
-  /* BTC SPOT üst kartı her zaman canlı OKX ticker'dan (varsa);
+  /* BTC SWAP üst kartı her zaman canlı OKX ticker'dan (varsa);
      yoksa state.json'daki son fiyat. FAIR P (EMA 21) botun
      hesapladığı EMA olduğu için state.json'dan gelmeye devam eder. */
   const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
@@ -897,9 +898,10 @@ function render(d){
   $('exchange').textContent=d.exchange||'OKX';
   $('leverage').textContent=((d.risk&&d.risk.leverage)||'—')+'X';
   $('scanned').textContent=(d.universe&&d.universe.scanned_coins)||'—';
-  const sigCount=Object.values(d.signals||{}).filter(v=>v.signal==='LONG'||v.signal==='SHORT').length;
+  const sigCount=Object.values(d.signals||{}).filter(v=>!v.stale&&!v.taranamadi&&(v.signal==='LONG'||v.signal==='SHORT')).length;
   $('signals').textContent=sigCount;
   $('updated').textContent=d.updated_at?new Date(d.updated_at).toLocaleString('tr-TR'):'—';
+  const lb=$('liveBadge'); if(lb){ lb.textContent=stale?'● VERİ ESKİ / BOT DURDU':'● CANLI ÇALIŞIYOR'; lb.style.color=stale?'#df4560':''; }
   $('refresh').textContent=new Date().toLocaleTimeString('tr-TR');
   $('closed').textContent=total;
   $('wins').textContent=wins;
