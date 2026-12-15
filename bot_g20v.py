@@ -1282,6 +1282,7 @@ def recalc_stats(state: dict) -> None:
     gross_loss = -sum(x for x in hist_pnls if x < 0)
     win_pnls = [x for x in hist_pnls if x > 0]
     loss_pnls = [x for x in hist_pnls if x < 0]
+    _prev_dd = (state.get("metrics") or {}).get("max_drawdown")
     state["metrics"] = {
         # Kayip yoksa profit factor tanimsiz -> None (JSON'da inf yok)
         "profit_factor": (round(gross_win / gross_loss, 3)
@@ -1293,20 +1294,35 @@ def recalc_stats(state: dict) -> None:
         "trades_in_metrics": len(hist_pnls),
         "updated_at": now_iso(),
     }
-    # Max drawdown: equity_history (son 500 tur) zirve-dip farki.
+    # Max drawdown: baslangictan beri tepe (peak_equity) ayrica tutulur;
+    # equity_history son 500 turla sinirli oldugu icin tek basina yetmez.
     eq_vals = [float(x["equity"]) for x in state.get("equity_history", [])
                if isinstance(x, dict) and x.get("equity") is not None]
-    peak = None
+    _prev_peak = state.get("peak_equity")
+    peak = max([float(_prev_peak)] if _prev_peak is not None else []
+               + eq_vals + [state["equity"]])
+    state["peak_equity"] = round(peak, 2)
     max_dd = 0.0
     max_dd_pct = 0.0
+    _run_peak = None
     for v in eq_vals:
-        peak = v if peak is None else max(peak, v)
-        dd = peak - v
+        _run_peak = v if _run_peak is None else max(_run_peak, v)
+        dd = _run_peak - v
         if dd > max_dd:
             max_dd = dd
-            max_dd_pct = dd / peak * 100 if peak else 0.0
+            max_dd_pct = dd / _run_peak * 100 if _run_peak else 0.0
+    # Tepeden guncel equity'ye dusus ve onceki kayitli deger de hesaba katilir
+    # (metrik pencere kaydıkca kuculmesin).
+    _dd_now = peak - state["equity"]
+    if _dd_now > max_dd:
+        max_dd = _dd_now
+        max_dd_pct = _dd_now / peak * 100 if peak else 0.0
+    if _prev_dd is not None and float(_prev_dd) > max_dd:
+        max_dd = float(_prev_dd)
+        max_dd_pct = max_dd / peak * 100 if peak else 0.0
     state["metrics"]["max_drawdown"] = round(max_dd, 2)
     state["metrics"]["max_drawdown_pct"] = round(max_dd_pct, 2)
+    state["metrics"]["peak_equity"] = round(peak, 2)
 
 
 def check_daily_reset(state: dict) -> None:
@@ -1940,9 +1956,11 @@ def main() -> int:
     log(f"Sanal bakiye: ${state['balance']:,.2f} | Acik pozisyon: {len(state['open_positions'])} "
         f"| Toplam islem: {state.get('total_trades', 0)}")
 
+    universe_ok = True
     try:
         coins = refresh_universe(state)
     except Exception as e:  # noqa: BLE001
+        universe_ok = False
         # Evren yok diye acik pozisyonlar yonetimsiz kalmasin:
         # fiyatlari cekip SL/TP/24 saat kontrolu yap, state'i kaydet.
         log(f"Evren cekilemedi: {e} — pozisyon yonetimi yine de yapiliyor.")
@@ -1953,8 +1971,9 @@ def main() -> int:
             log(f"Pozisyon yonetimi de basarisiz: {e2}")
         save_state(state_path, state)
         if args.once:
-            log("Tek dongu (evrensiz) bitti; yeni giris acilmadi.")
-            return 0
+            # Hata gizlenmesin: pozisyonlar yonetildi ama evren cekilemedi.
+            log("Tek dongu (evrensiz) bitti; yeni giris acilmadi. Cikis kodu 1.")
+            return 1
     else:
         save_state(state_path, state)
 
@@ -1972,8 +1991,9 @@ def main() -> int:
             f"equity: ${state['equity']:,.2f}")
         return 0
 
-    # 7/24 dongu
-    last_refresh = time.time()
+    # 7/24 dongu. Acilis evreni cekilemediyse last_refresh=0: bir sonraki
+    # turda hemen tekrar denenir, 60 dakika bos evrenle calisilmaz.
+    last_refresh = time.time() if universe_ok else 0.0
     while True:
         try:
             if time.time() - last_refresh > UNIVERSE_REFRESH_MINUTES * 60:
@@ -1981,6 +2001,7 @@ def main() -> int:
                     coins = refresh_universe(state)
                     last_refresh = time.time()
                 except Exception as e:  # noqa: BLE001
+                    last_refresh = 0.0  # sonraki turda tekrar dene
                     log(f"Evren yenilenemedi: {e} — bu tur sadece "
                         f"pozisyon yonetimi yapiliyor.")
                     manage_positions_only(state)
