@@ -112,7 +112,7 @@ VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 40               # sinyal icin en az mum sayisi
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
-GATES_ENABLED = False          # Patron karari 2026-12-15: kapilar kaldirildi, her gun islem
+GATES_ENABLED = True           # Patron karari 2026-12-16: kapilar geri acildi (0,9 esik)
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
