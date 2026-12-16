@@ -244,6 +244,10 @@ tr[data-sym]{cursor:pointer}
    <div class="coin"><span class="muted">Kaldıraç</span><b id="leverage">—</b></div>
    <div class="coin"><span class="muted">Taranan piyasa</span><b id="scanned">—</b></div>
    <div class="coin"><span class="muted">Sinyal sayısı</span><b id="signals">—</b></div>
+   <div class="coin"><span class="muted">BTC 1D kapısı</span><b id="gateStatus">—</b></div>
+   <div class="coin"><span class="muted">Kapı ADX / ATR</span><b id="gateVals">—</b></div>
+   <div class="coin"><span class="muted">Kapı nedeni</span><b id="gateReason" style="text-align:right">—</b></div>
+   <div class="coin"><span class="muted">Kapıda engellenen</span><b id="gateBlocked">—</b></div>
    <div class="coin"><span class="muted">Son bot güncellemesi</span><b id="updated">—</b></div>
    <div class="coin"><span class="muted">Panel veri kontrolü</span><b id="refresh">—</b></div>
   </div></div>
@@ -279,20 +283,20 @@ tr[data-sym]{cursor:pointer}
   <p class="muted">Tablo 24 saatlik USDT hacmine göre sıralıdır. “HENÜZ_TARANMADI” = likit ama bu turda henüz sırası gelmemiş coin; “İZLEME” = likit değil, işlem açılmaz.</p>
  </div>
 </section>
-<div class="footer">EVİN G20V · PAPER ONLY · Veriler OKX public API'den alınır · state_g20v.json her 30 saniyede yenilenir · Bu panel yatırım tavsiyesi değildir.</div>
+<div class="footer">EVİN G20V · PAPER ONLY · Veriler OKX public API'den alınır · panel 30 saniyede bir yeniler, bot turu tarama süresine göre değişir · Bu panel yatırım tavsiyesi değildir.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const money=n=>'$'+Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const money0=n=>'$'+Number(n||0).toLocaleString('en-US',{maximumFractionDigits:0});
-const priceFmt=n=>{n=Number(n||0);return n?(n<1?n.toFixed(6):n.toLocaleString('en-US',{maximumFractionDigits:4})):'—'};
+const priceFmt=n=>{n=Number(n||0);if(!n)return '—';const a=Math.abs(n);if(a>=1)return n.toLocaleString('en-US',{maximumFractionDigits:4});const dec=Math.min(12,Math.max(6,-Math.floor(Math.log10(a))+5));return n.toFixed(dec)};
 const pct=n=>(Number(n||0)>=0?'+':'')+Number(n||0).toFixed(2)+'%';
-const fmtC=n=>{if(n==null||isNaN(n))return '—';if(Math.abs(n)>=1e9)return (n/1e9).toFixed(2)+' Mr';if(Math.abs(n)>=1e6)return (n/1e6).toFixed(2)+' Mn';if(Math.abs(n)>=1e3)return (n/1e3).toFixed(1)+' B';return Number(n).toFixed(0)};
+const fmtC=n=>{if(n==null||isNaN(n))return '—';if(Math.abs(n)>=1e9)return (n/1e9).toFixed(2)+' Mr';if(Math.abs(n)>=1e6)return (n/1e6).toFixed(2)+' Mn';if(Math.abs(n)>=1e3)return (n/1e3).toFixed(1)+' bin';return Number(n).toFixed(0)};
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG={staleMin:30};
 const LONGN={ema_trend:'1 sa EMA trendi',trend_15m:'15 dk trend',trend_1h:'1 sa trend',rsi:'RSI',macd:'MACD',volume:'Hacim onayı',candle_body:'Mum gövdesi',close_position:'Kapanış konumu',breakout:'Aralık kırılımı',ema_slope:'EMA eğimi',price_ema9:'Fiyat / EMA 9',price_ema21:'Fiyat / EMA 21',rsi_momentum:'RSI ivmesi',swing_structure:'Salınım yapısı',btc_direction:'BTC yönü',volatility:'Volatilite',orderbook:'Order book',funding:'Funding rate',open_interest:'Open interest',
 stoch_rsi:'Stoch RSI',bollinger:'Bollinger Bantları',atr_value:'ATR Volatilite',adx_1h:'ADX (1 sa)',cci:'CCI',williams_r:'Williams %R',obv:'OBV Eğimi',vwap:'VWAP Konumu',ichimoku:'Ichimoku',sar:'Parabolic SAR',keltner:'Keltner Kanalı',donchian:'Donchian Kanalı',supertrend:'Supertrend',momentum_4h:'4 sa Momentum',support_resistance:'Destek/Direnç',long_short_ratio:'Long/Short Oranı',taker_volume:'Taker Hacim',
-universe_scan:'Evren Tarama',liquidity_filter:'Likidite Filtresi',batch_scan:'Kademeli Tarama',margin_check:'Marjin Kontrolü',daily_limit:'Günlük Zarar Limiti',max_hold:'Max Tutma Süresi',fee_calc:'Ücret Hesabı',stats_engine:'İstatistik Motoru'};
+universe_scan:'Evren Tarama',liquidity_filter:'Likidite Filtresi',batch_scan:'Kademeli Tarama',margin_check:'Marjin Kontrolü',daily_limit:'Günlük Limit Kontrolü (limit yok)',max_hold:'Max Tutma Süresi',fee_calc:'Ücret Hesabı',stats_engine:'İstatistik Motoru'};
 const MODULE_IDS=['ema_trend','trend_15m','trend_1h','rsi','macd','volume','candle_body','close_position','breakout','ema_slope','price_ema9','price_ema21','rsi_momentum','swing_structure','btc_direction','volatility','orderbook','funding','open_interest','stoch_rsi','bollinger','atr_value','adx_1h','cci','williams_r','obv','vwap','ichimoku','sar','keltner','donchian','supertrend','momentum_4h','support_resistance','long_short_ratio','taker_volume'];
 const SYS_IDS=['universe_scan','liquidity_filter','batch_scan','margin_check','daily_limit','max_hold','fee_calc','stats_engine'];
 const ALL_MODULE_IDS=MODULE_IDS.concat(SYS_IDS);
@@ -336,7 +340,7 @@ function deriveModuleStatus(signals,d){
     vote(acc.rsi_momentum, momLong?'long':momShort?'short':'neutral');
     vote(acc.candle_body, momLong?'long':momShort?'short':'neutral');
     if((s.volume_ratio||0)>=1.5) acc.volume.passed++; else acc.volume.failed++;
-    if(s.signal==='LONG'||s.signal==='SHORT') acc.breakout.passed++; else acc.breakout.failed++;
+    if((s.signal==='LONG'||s.signal==='SHORT')&&!s.filtered) acc.breakout.passed++; else acc.breakout.failed++;
     if(Math.abs(s.momentum_pct||0)>=0.05) acc.volatility.passed++; else acc.volatility.failed++;
     vote(acc.btc_direction, btcDir==='LONG'?'long':btcDir==='SHORT'?'short':'neutral');
     /* --- 6 ek modül: bot.py'den gelen gerçek veri --- */
@@ -398,7 +402,7 @@ function deriveModuleStatus(signals,d){
     lastVote.rsi=typeof s.rsi==='number'?(s.rsi<30?'LONG':s.rsi>70?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
     lastVote.macd=typeof s.macd==='number'?(s.macd>0?'LONG':s.macd<0?'SHORT':'NEUTRAL'):lastVote.rsi_momentum;
     lastVote.volume=(s.volume_ratio||0)>=1.5?'PASS':'FAIL';
-    lastVote.breakout=(s.signal==='LONG'||s.signal==='SHORT')?'PASS':'FAIL';
+    lastVote.breakout=((s.signal==='LONG'||s.signal==='SHORT')&&!s.filtered)?'PASS':'FAIL';
     lastVote.volatility=Math.abs(s.momentum_pct||0)>=0.05?'PASS':'FAIL';
     lastVote.btc_direction=btcDir;
     lastVote.trend_15m=s.trend_15m==='YUKARI'?'LONG':s.trend_15m==='ASAGI'?'SHORT':'NEUTRAL';
@@ -494,11 +498,24 @@ function renderVotes(d){
 function renderPerfExtra(d){
  const trades=Array.isArray(d.recent_trades)?d.recent_trades:[],el=$('perfExtra');
  const v=trades.map(t=>+t.pnl||0).filter(Number.isFinite);
- if(!v.length){el.innerHTML='';return}
+ const mt=(d.metrics&&typeof d.metrics==='object')?d.metrics:null;
+ if(!v.length&&!mt){el.innerHTML='';return}
  const w=v.filter(a=>a>0),l=v.filter(a=>a<0),sw=w.reduce((a,b)=>a+b,0),sl=Math.abs(l.reduce((a,b)=>a+b,0));
  const m=a=>(a>=0?'+':'-')+'$'+Math.abs(a).toFixed(2);
  const row=(t,val,c)=>`<div class="coin"><span>${t}</span><b class="${c||''}">${val}</b></div>`;
- el.innerHTML=row('Ortalama kazanç',w.length?m(sw/w.length):'—','green')+row('Ortalama kayıp',l.length?m(-sl/l.length):'—','red')+row('En iyi işlem',w.length?m(Math.max(...w)):'—','green')+row('En kötü işlem',l.length?m(Math.min(...l)):'—','red')+row('Kâr faktörü',sl?(sw/sl).toFixed(2):(sw?'∞':'—'))+`<div class="muted" style="padding-top:8px">Son ${v.length} kapanan işlemden</div>`;
+ /* Ortalamalar ve kar faktoru botun trades_history (son 2000)
+    uzerinden hesapladigi state.metrics'ten okunur; yoksa son 50. */
+ const avgWin=mt&&mt.avg_win!=null?+mt.avg_win:(w.length?sw/w.length:null);
+ const avgLoss=mt&&mt.avg_loss!=null?+mt.avg_loss:(l.length?-sl/l.length:null);
+ const pf=mt?(mt.profit_factor==null?'∞':(+mt.profit_factor).toFixed(2)):(sl?(sw/sl).toFixed(2):(sw?'∞':'—'));
+ let h=row('Ortalama kazanç',avgWin==null?'—':m(avgWin),'green')+row('Ortalama kayıp',avgLoss==null?'—':m(avgLoss),'red');
+ if(w.length)h+=row('En iyi işlem (son 50)',m(Math.max(...w)),'green');
+ if(l.length)h+=row('En kötü işlem (son 50)',m(Math.min(...l)),'red');
+ h+=row('Kâr faktörü',pf);
+ if(mt&&mt.max_drawdown!=null)h+=row('En büyük düşüş','-$'+Number(mt.max_drawdown).toFixed(2)+(mt.max_drawdown_pct!=null?' (%'+Number(mt.max_drawdown_pct).toFixed(2)+')':''),'red');
+ if(mt&&mt.peak_equity!=null)h+=row('Tepe equity',money(mt.peak_equity));
+ h+=`<div class="muted" style="padding-top:8px">${mt?('Son '+(mt.trades_in_metrics||0)+' kapanan işlemden (metrics)'):'Son '+v.length+' kapanan işlemden'}</div>`;
+ el.innerHTML=h;
 }
 function holdFmt(p){
   const t=+p.opened_at_ms||Date.parse(p.opened_at||'');
@@ -516,7 +533,7 @@ function renderPosBars(d){
     const pc=v=>Math.max(0,Math.min(100,(v-lo)/rg*100));
     return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;font-size:11px"><b>${esc(p.symbol)} ${esc(p.direction)}</b> <span style="color:var(--muted);font-weight:400">· ${holdFmt(p)} / 24 sa</span><span class="${(+p.unrealized_pnl||0)>=0?'green':'red'}">$${Number(p.unrealized_pnl||0).toFixed(2)} (%${Number(p.unrealized_pnl_pct||0).toFixed(2)})</span></div>
     <div style="position:relative;height:8px;border-radius:4px;background:#e6eaee;margin-top:7px"><i style="position:absolute;left:0;top:0;bottom:0;width:${pc(en)}%;background:#2563eb;border-radius:4px 0 0 4px"></i><i style="position:absolute;left:${pc(en)}%;top:-3px;width:2px;height:14px;background:#17212b"></i><i style="position:absolute;left:${pc(cur)}%;top:-3px;width:2px;height:14px;background:#079b70"></i></div>
-    <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:5px"><span>SL ${priceFmt(sl)}</span><span>Giriş ${priceFmt(en)}</span><span>Son ${priceFmt(cur)}</span><span>TP YOK</span></div></div>`;
+    <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:5px">${[['SL',sl],['Giriş',en],['Son',cur]].sort((a,b)=>a[1]-b[1]).map(([t,val])=>`<span>${t} ${priceFmt(val)}</span>`).join('')}<span>TP YOK</span></div></div>`;
   }).join('');
 }
 function renderHotCoins(d){
@@ -524,7 +541,7 @@ function renderHotCoins(d){
   const rows=(d.market||[]).slice(0,8);
   if(!rows.length){ el.innerHTML='<div class="empty">Veri yok</div>'; return; }
   el.innerHTML=rows.map(r=>{
-    const sig=r.signal==='LONG'?'<span class="green"><b>LONG</b></span>':r.signal==='SHORT'?'<span class="red"><b>SHORT</b></span>':'<span class="muted">BEKLE</span>';
+    const sig=r.filtered?'<span class="muted" title="'+esc(r.filter_reason||'')+'"><b>'+esc(r.signal||'BEKLE')+' · FİLTRE</b></span>':r.signal==='LONG'?'<span class="green"><b>LONG</b></span>':r.signal==='SHORT'?'<span class="red"><b>SHORT</b></span>':'<span class="muted">BEKLE</span>';
     return `<div class="coin" data-sym="${esc(r.symbol)}"><span><b>${esc(r.symbol)}</b><small>${priceFmt(r.price)} · 24s hacim $${Number(r.vol_usdt_24h||0).toLocaleString('en-US',{maximumFractionDigits:0})}</small></span><span class="coinright">${sig}<small style="display:block;color:var(--muted)">Mom %${Number(r.momentum_pct||0).toFixed(2)}</small></span></div>`;
   }).join('');
 }
@@ -539,7 +556,7 @@ function renderBook(d){
   if(!rows.length){ el.innerHTML='<div class="empty">Veri yok</div>'; return; }
   el.innerHTML=rows.map((r,i)=>{
     const chg=(r.momentum_pct||0);
-    return `<div class="coin" data-sym="${esc(r.symbol)}"><span><b>${i+1}. ${esc(r.symbol)}</b><small>24s hacim $${fmtC(r.vol_usdt_24h)}</small></span><span class="coinright"><b>${priceFmt(r.price)}</b><small class="${chg>=0?'green':'red'}" style="display:block">Mom %${chg.toFixed(2)} · ${esc(r.signal||'—')}</small></span></div>`;
+    return `<div class="coin" data-sym="${esc(r.symbol)}"><span><b>${i+1}. ${esc(r.symbol)}</b><small>24s hacim $${fmtC(r.vol_usdt_24h)}</small></span><span class="coinright"><b>${priceFmt(r.price)}</b><small class="${chg>=0?'green':'red'}" style="display:block">Mom %${chg.toFixed(2)} · ${esc(r.signal||'—')}${r.filtered?' · FİLTRE':''}</small></span></div>`;
   }).join('');
 }
 let filter='all';
@@ -549,7 +566,7 @@ function renderMarket(){
   if(!STATE) return;
   const q=(document.getElementById('search').value||'').trim().toUpperCase();
   let rows=(STATE.market||[]).slice();
-  if(filter==='signal') rows=rows.filter(r=>r.signal==='LONG'||r.signal==='SHORT');
+  if(filter==='signal') rows=rows.filter(r=>(r.signal==='LONG'||r.signal==='SHORT')&&!r.filtered&&!r.stale);
   if(filter==='liquid') rows=rows.filter(r=>r.liquid);
   if(filter==='watch') rows=rows.filter(r=>!r.liquid);
   if(q) rows=rows.filter(r=>r.symbol.includes(q));
@@ -561,8 +578,8 @@ function renderMarket(){
     <td class="${(r.momentum_pct||0)>=0?'green':'red'}">${r.momentum_pct!=null?('%'+Number(r.momentum_pct).toFixed(2)):'—'}</td>
     <td>${r.volume_ratio!=null?('×'+Number(r.volume_ratio).toFixed(2)):'—'}</td>
     <td>${esc(r.direction||'—')}</td>
-    <td>${r.signal==='LONG'?'<span class="tag long">LONG</span>':r.signal==='SHORT'?'<span class="tag short">SHORT</span>':`<span class="tag wait">${esc(r.signal)}</span>`}</td>
-    <td>${r.liquid?'<span class="tag hedge">LİKİT</span>':`<span class="tag wait">İZLEME${r.newly_listed?' · YENİ':''}</span>`}</td></tr>`).join('')
+    <td>${r.filtered?`<span class="tag wait" title="${esc(r.filter_reason||'')}">${esc(r.signal)} · FİLTRE</span>`:r.signal==='LONG'?'<span class="tag long">LONG</span>':r.signal==='SHORT'?'<span class="tag short">SHORT</span>':`<span class="tag wait">${esc(r.signal)}</span>`}</td>
+    <td>${r.filtered?`<span class="muted" title="${esc(r.filter_reason||'')}">${esc((r.filter_reason||'filtrelendi').slice(0,42))}</span>`:r.liquid?'<span class="tag hedge">LİKİT</span>':`<span class="tag wait">İZLEME${r.newly_listed?' · YENİ':''}</span>`}</td></tr>`).join('')
     || '<tr><td colspan="10" class="empty">Sonuç yok.</td></tr>';
 }
 
@@ -597,7 +614,7 @@ function drawLineCanvas(cvId,vals,color,fill){
   ctx.fillStyle=color; ctx.beginPath(); ctx.arc(w-2,h-8-((last-mn)/rg)*(h-16),3.5,0,Math.PI*2); ctx.fill();
 }
 /* ---- LIVE MARKET CHART: OKX mumları, fallback state_g20v.json ---- */
-/* CANLI BTC: OKX ticker'dan her load() döngüsünde (10 sn) çekilir; OKX
+/* CANLI BTC: OKX ticker'dan her load() döngüsünde (30 sn) çekilir; OKX
    cevap vermezse sessizce state_g20v.json'daki son fiyat kullanılır. */
 let liveBtcPrice=null;
 async function fetchLiveBtc(){
@@ -842,15 +859,16 @@ function renderShell(d){
 }
 function renderEdgeDecision(d){
   const sigs=Object.values(d.signals||{}).filter(s=>!s.stale&&!s.taranamadi);
-  const longs=sigs.filter(s=>s.signal==='LONG').length, shorts=sigs.filter(s=>s.signal==='SHORT').length, waits=sigs.filter(s=>s.signal==='BEKLE').length;
+  const longs=sigs.filter(s=>s.signal==='LONG'&&!s.filtered).length, shorts=sigs.filter(s=>s.signal==='SHORT'&&!s.filtered).length, waits=sigs.filter(s=>s.signal==='BEKLE').length, filtered=sigs.filter(s=>(s.signal==='LONG'||s.signal==='SHORT')&&s.filtered).length;
   const tot=sigs.length||1;
   $('sigSub').textContent=sigs.length+' coin tarandı';
   $('edgeSig').innerHTML=`
    <div class="drow"><span class="dl">LONG</span><b class="green">${longs} · %${(longs/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${longs/tot*100}%;background:var(--green)"></i></div>
    <div class="drow"><span class="dl">SHORT</span><b class="red">${shorts} · %${(shorts/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${shorts/tot*100}%;background:var(--red)"></i></div>
    <div class="drow"><span class="dl">BEKLE</span><b>${waits} · %${(waits/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${waits/tot*100}%;background:var(--muted)"></i></div>
-   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin. İşlem kararı G20V kurallarıyla verilir: 1H 20 mum kırılımı, 4H trend onayı, ADX≥25, hacim≥1,5x ve BTC günlük kapıları. 44 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
-  const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||5);
+   <div class="drow"><span class="dl">FİLTRELENEN</span><b>${filtered} · %${(filtered/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${filtered/tot*100}%;background:var(--gold)"></i></div>
+   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin (filtrelenenler hariç). İşlem kararı G20V kurallarıyla verilir: 1H 20 mum kırılımı, 4H trend onayı, ADX≥25, hacim≥1,5x ve BTC günlük kapıları. 44 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
+  const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||30);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);
   $('decisionBox').innerHTML=
@@ -859,7 +877,7 @@ function renderEdgeDecision(d){
     w('EXIT / HEDGE',exit,'#df4560','Açık pozisyon doluluğu — max pozisyon payı')+
     `<div class="muted" style="margin-top:8px">SON KARARLAR</div>`+
     (trades.length?trades.map(t=>`<div class="drow"><span><b>${esc(t.symbol)}</b> ${esc(t.direction||'')}</span><span class="${(+t.pnl||0)>=0?'green':'red'}">$${Number(t.pnl||0).toFixed(2)} · ${esc(t.reason||'')}</span></div>`).join(''):'<div class="muted">Henüz kapanan işlem yok.</div>')+
-    `<div class="muted" style="margin-top:8px">Günlük limit: ${d.daily_loss_limit_hit?'<b class="red">DOLDU — yeni işlem yok</b>':(Number((d.risk&&d.risk.daily_max_loss_pct)||0)>0?'açık':'LİMİT YOK')} · Risk/işlem $${(d.risk&&d.risk.risk_per_trade_usd)||20} · Kaldıraç ${(d.risk&&d.risk.leverage)||5}x</div>`;
+    `<div class="muted" style="margin-top:8px">Günlük limit: ${d.daily_loss_limit_hit?'<b class="red">DOLDU — yeni işlem yok</b>':(Number((d.risk&&d.risk.daily_max_loss_pct)||0)>0?'açık':'LİMİT YOK')} · Risk/işlem $${(d.risk&&d.risk.risk_per_trade_usd)||20} · Kaldıraç ${(d.risk&&d.risk.leverage)||10}x</div>`;
 }
 function render(d){
   STATE=d;
@@ -898,8 +916,13 @@ function render(d){
   $('exchange').textContent=d.exchange||'OKX';
   $('leverage').textContent=((d.risk&&d.risk.leverage)||'—')+'X';
   $('scanned').textContent=(d.universe&&d.universe.scanned_coins)||'—';
-  const sigCount=Object.values(d.signals||{}).filter(v=>!v.stale&&!v.taranamadi&&(v.signal==='LONG'||v.signal==='SHORT')).length;
+  const sigCount=Object.values(d.signals||{}).filter(v=>!v.stale&&!v.taranamadi&&!v.filtered&&(v.signal==='LONG'||v.signal==='SHORT')).length;
   $('signals').textContent=sigCount;
+  const g=d.gates||{};
+  const gs=$('gateStatus'); if(gs){ gs.textContent=g.open?'● AÇIK':'● KAPALI'; gs.className=g.open?'green':'red'; }
+  const gv=$('gateVals'); if(gv) gv.textContent='ADX '+(g.adx!=null?g.adx:'—')+' · ATR '+(g.atr!=null?Math.round(g.atr):'—')+' / ortanca '+(g.atr_median!=null?Math.round(g.atr_median):'—')+(g.vol_gate_factor!=null?' ×'+g.vol_gate_factor:'');
+  const gr=$('gateReason'); if(gr) gr.textContent=g.reason||'—';
+  const gb=$('gateBlocked'); if(gb) gb.textContent=(d.gates_blocked&&d.gates_blocked.gate_blocked!=null)?d.gates_blocked.gate_blocked:'—';
   $('updated').textContent=d.updated_at?new Date(d.updated_at).toLocaleString('tr-TR'):'—';
   const lb=$('liveBadge'); if(lb){ lb.textContent=stale?'● VERİ ESKİ / BOT DURDU':'● CANLI ÇALIŞIYOR'; lb.style.color=stale?'#df4560':''; }
   $('refresh').textContent=new Date().toLocaleTimeString('tr-TR');
@@ -920,12 +943,13 @@ function render(d){
   }).join('');
   $('logs').innerHTML=(tradeRows+feedRows)||'<div class="empty">Henüz kayıt yok</div>';
   const feedItems=[...(d.feed||[])];
-  const sigFeed=Object.entries(d.signals||{}).filter(([,v])=>v.signal==='LONG'||v.signal==='SHORT').slice(0,6).map(([k,v])=>`${k} ${v.signal} @ ${priceFmt(v.price)}`);
+  const sigFeed=Object.entries(d.signals||{}).filter(([,v])=>!v.filtered&&!v.stale&&!v.taranamadi&&(v.signal==='LONG'||v.signal==='SHORT')).slice(0,6).map(([k,v])=>`${k} ${v.signal} @ ${priceFmt(v.price)}`);
   const allFeed=[...sigFeed,...feedItems];
   $('feedLine').textContent=allFeed.length?('● LIVE FEED  •  '+allFeed.join('  •  ')+'  •  Toplam PnL '+money(pnl)+'  •  Kazanma %'+Number(d.win_rate||0).toFixed(1)):'● LIVE FEED  •  Bot bekleniyor…';
   d.module_status=deriveModuleStatus(d.signals||{},d);
   window.lastMeshData=d;
   renderShell(d);
+  if(CALM) drawNSphere(); /* azaltılmış hareket: küre veri gelince çizilsin */
   renderEdgeDecision(d);
   renderRisk(d,equity);
   drawEquityCurve(d);
