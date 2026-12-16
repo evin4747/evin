@@ -33,6 +33,7 @@ jobs:
               echo "Push basarili (deneme $i)"
               exit 0
             fi
+            git rebase --abort 2>/dev/null || true
             echo "Push deneme $i basarisiz, 5 sn bekleyip tekrar..."
             sleep 5
           done

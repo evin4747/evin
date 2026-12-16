@@ -44,8 +44,8 @@ jobs:
         # bot_g20v.py repo'daki state_g20v.json'u yukleyip korur (load_state),
         # sifirdan baslamaz: bakiye, acik pozisyonlar ve gecmis korunur.
         # Evren: tum kripto USDT-SWAP coinleri (OKX siniflandirmasi): tek grup = tam tarama.
-        # --scan-batches 1: ayni 20 coini tekrar tekrar tarama (rubik 429'unu
-        # onler); eskiden 12 idi, evren daralinca ayni coinler 12 kez cekiliyordu.
+        # --scan-batches 1: tum kripto evreni tek grupta taranir
+        # (batch-size varsayilani evrenden buyuk).
         run: python3 bot_g20v.py --once --scan-batches 1
 
       - name: state_g20v.json degistiyse repoya yaz
@@ -65,8 +65,29 @@ jobs:
               echo "Push basarili (deneme $i)"
               exit 0
             fi
+            # Rebase cakismada kalirsa sonraki denemeler de kilitlenir;
+            # once yarim rebase'i iptal et.
+            git rebase --abort 2>/dev/null || true
             echo "Push deneme $i basarisiz, 5 sn bekleyip tekrar..."
             sleep 5
           done
-          echo "HATA: 3 denemede de push yapilamadi"
+          # Son care: state dosyasini sakla, guncel main uzerine
+          # yeniden koyup push et; turun state'i kaybolmasin.
+          cp state_g20v.json /tmp/state_g20v.json.keep
+          git fetch origin main && git reset --hard origin/main
+          cp /tmp/state_g20v.json.keep state_g20v.json
+          git add state_g20v.json
+          git diff --cached --quiet || git commit -m "Bot: state_g20v.json guncelle (cakisma sonrasi)"
+          if git push; then
+            echo "Push son care ile basarili"
+            exit 0
+          fi
+          echo "HATA: push yapilamadi"
           exit 1
+      - name: Push basarisizsa state yedegi (artifact)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-backup-${{ github.run_id }}
+          path: state_g20v.json
+          retention-days: 7
