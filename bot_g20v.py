@@ -1997,8 +1997,12 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(scanned)
     if scanned:
-        # Olculen tarama suresi (tahmin yerine gercek deger).
-        u["full_sweep_minutes_est"] = round((time.time() - _scan_t0) / 60, 1)
+        # Olculen tarama suresi (tahmin yerine gercek deger). Bu tur
+        # scan_batches grup tarandi; tam tarama suresi grup sayisiyla
+        # olceklenir (tek grupta olculen degerin aynisi).
+        _groups = max(min(scan_batches, total_batches), 1) if total_batches else 1
+        u["full_sweep_minutes_est"] = round(
+            (time.time() - _scan_t0) / 60 * (total_batches / _groups), 1)
 
     # 3) Pozisyonlar yukarida (1b) yonetildi.
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
@@ -2006,10 +2010,25 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     #    olsa durmadan calisir, yeni islem acmaya devam eder.
     state["daily_loss_limit_hit"] = False
     gate_blocked = 0
+
+    def _mark_limit_full(syms, why):
+        # Limit dolunca kalan LONG/SHORT sinyaller panelde aktif sinyal
+        # gorunmesin; filtered + neden ile isaretlenir.
+        for _s in syms:
+            _sig = state["signals"].get(_s, {})
+            if _sig.get("signal") in ("LONG", "SHORT") and not any(
+                    p["symbol"] == _s for p in state["open_positions"]):
+                _sig["filtered"] = True
+                _sig["filter_reason"] = f"LİMİT DOLU: {why}"
+
     if len(state["open_positions"]) < MAX_OPEN_POSITIONS:
         opened = 0
-        for sym in scanned:
+        for _idx, sym in enumerate(scanned):
             if len(state["open_positions"]) >= MAX_OPEN_POSITIONS or opened >= MAX_ENTRIES_PER_RUN:
+                _mark_limit_full(
+                    scanned[_idx:],
+                    f"tur basina {MAX_ENTRIES_PER_RUN} giris / "
+                    f"max {MAX_OPEN_POSITIONS} pozisyon")
                 break
             sig = state["signals"].get(sym, {})
             if sig.get("signal") not in ("LONG", "SHORT"):
@@ -2072,6 +2091,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
             log("  Bu grupta yeni islem sinyali yok (veya zaten acik).")
     else:
         log(f"  Max acik pozisyon ({MAX_OPEN_POSITIONS}) dolu.")
+        _mark_limit_full(scanned, f"max {MAX_OPEN_POSITIONS} pozisyon")
     # Kapi sayaci (gercek sayilar; state_g20v.json'da seffaf tutulur)
     state["gates_blocked"] = {"gate_blocked": gate_blocked, "updated_at": now_iso()}
     state["gates"] = gates

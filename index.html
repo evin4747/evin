@@ -247,7 +247,7 @@ tr[data-sym]{cursor:pointer}
    <div class="coin"><span class="muted">BTC 1D kapısı</span><b id="gateStatus">—</b></div>
    <div class="coin"><span class="muted">Kapı ADX / ATR</span><b id="gateVals">—</b></div>
    <div class="coin"><span class="muted">Kapı nedeni</span><b id="gateReason" style="text-align:right">—</b></div>
-   <div class="coin"><span class="muted">Kapıda engellenen</span><b id="gateBlocked">—</b></div>
+   <div class="coin"><span class="muted">Kapıda engellenen (son tur)</span><b id="gateBlocked">—</b></div>
    <div class="coin"><span class="muted">Son bot güncellemesi</span><b id="updated">—</b></div>
    <div class="coin"><span class="muted">Panel veri kontrolü</span><b id="refresh">—</b></div>
   </div></div>
@@ -507,7 +507,7 @@ function renderPerfExtra(d){
     uzerinden hesapladigi state.metrics'ten okunur; yoksa son 50. */
  const avgWin=mt&&mt.avg_win!=null?+mt.avg_win:(w.length?sw/w.length:null);
  const avgLoss=mt&&mt.avg_loss!=null?+mt.avg_loss:(l.length?-sl/l.length:null);
- const pf=mt?(mt.profit_factor==null?'∞':(+mt.profit_factor).toFixed(2)):(sl?(sw/sl).toFixed(2):(sw?'∞':'—'));
+ const pf=mt?(mt.profit_factor==null?(+mt.gross_win>0?'∞':'—'):(+mt.profit_factor).toFixed(2)):(sl?(sw/sl).toFixed(2):(sw?'∞':'—'));
  let h=row('Ortalama kazanç',avgWin==null?'—':m(avgWin),'green')+row('Ortalama kayıp',avgLoss==null?'—':m(avgLoss),'red');
  if(w.length)h+=row('En iyi işlem (son 50)',m(Math.max(...w)),'green');
  if(l.length)h+=row('En kötü işlem (son 50)',m(Math.min(...l)),'red');
