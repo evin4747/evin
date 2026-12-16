@@ -50,7 +50,7 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
 - BTC 5m trend, MTF 15m/1h, order book, funding, OI FILTRELERI YOK
   (backtestte yoktular; eklenirse backtest sonucu gecersiz olur).
   2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
-  filtre olarak KULLANILMIYOR — sadece 27 modulun gercek veriyle
+  filtre olarak KULLANILMIYOR — sadece 44 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - Stop sabit dolar: -$20 net (komisyon dahil); kar hedefi yok.
   Max tutma 24 saat.
@@ -629,6 +629,7 @@ def fetch_daily_gates() -> dict:
         return {"adx": None, "atr": None, "atr_median": None,
                 "adx_open": False, "vol_open": False,
                 "open": not GATES_ENABLED,
+                "gates_enabled": GATES_ENABLED,
                 "updated_at": now_iso(),
                 "reason": ("kapilar kaldirildi (Patron karari)" if not GATES_ENABLED
                            else "yetersiz 1D mum, guvenli mod")}
@@ -652,6 +653,7 @@ def fetch_daily_gates() -> dict:
         "adx_open": adx_open,
         "vol_open": vol_open,
         "open": True if not GATES_ENABLED else bool(adx_open and vol_open),
+        "gates_enabled": GATES_ENABLED,
         "updated_at": now_iso(),
         "reason": ("kapilar kaldirildi (Patron karari)" if not GATES_ENABLED
                    else ("kapilar acik" if (adx_open and vol_open)
@@ -1306,10 +1308,14 @@ def recalc_stats(state: dict) -> None:
     # penceresi saatte 50'den cok kapanista eksik sayardi)
     hist = state.get("trades_history") or trades
     now_ms = int(time.time() * 1000)
+    def _num(v):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
     state["trades_per_hour"] = sum(
-        1 for t in hist
-        if t.get("closed_at_ms") and now_ms - t["closed_at_ms"] <= 3_600_000)
-    holds = [t.get("hold_seconds", 0) for t in hist if t.get("hold_seconds")]
+        1 for t in hist if isinstance(t, dict)
+        and _num(t.get("closed_at_ms")) is not None
+        and now_ms - _num(t["closed_at_ms"]) <= 3_600_000)
+    holds = [_num(t.get("hold_seconds")) for t in hist if isinstance(t, dict)]
+    holds = [h for h in holds if h]
     state["avg_hold_seconds"] = round(sum(holds) / len(holds)) if holds else 0
     # toplam PnL = bakiye - baslangic + acik pozisyon gerceklesmemis PnL
     unreal = sum(p.get("unrealized_pnl", 0.0) for p in state.get("open_positions", []))
@@ -1318,7 +1324,9 @@ def recalc_stats(state: dict) -> None:
     state["total_pnl_pct"] = round(state["total_pnl"] / START_BALANCE * 100, 2) if START_BALANCE else 0.0
     # Metrikler: trades_history (son 2000 kapanis) uzerinden.
     hist_pnls = [float(t["pnl"]) for t in state.get("trades_history", [])
-                 if isinstance(t, dict) and t.get("pnl") is not None]
+                 if isinstance(t, dict)
+                 and isinstance(t.get("pnl"), (int, float))
+                 and not isinstance(t.get("pnl"), bool)]
     gross_win = sum(x for x in hist_pnls if x > 0)
     gross_loss = -sum(x for x in hist_pnls if x < 0)
     win_pnls = [x for x in hist_pnls if x > 0]
@@ -1832,7 +1840,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         if _last:
             _age_min = (datetime.now(timezone.utc)
                         - datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
-        if _age_min > 30 or gates.get("vol_gate_factor") != VOL_GATE_FACTOR or not gates.get("open") and gates.get("updated_at") is None:
+        if (_age_min > 30 or gates.get("vol_gate_factor") != VOL_GATE_FACTOR
+                or gates.get("gates_enabled") != GATES_ENABLED
+                or (not gates.get("open") and gates.get("updated_at") is None)):
             gates = fetch_daily_gates()
             state["gates"] = gates
             log(f"Kapilar: BTC 1D ADX={gates.get('adx')} ATR={gates.get('atr')} "
@@ -1868,6 +1878,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     total_batches = u.get("total_batches") or math.ceil(len(tradable) / BATCH_SIZE)
     scanned: list[str] = []
     scanned_inst: dict[str, str] = {}
+    _scan_t0 = time.time()
     new_signals = 0
     for _ in range(max(scan_batches, 1) if total_batches else 0):
         batch_idx = u.get("batch_index", 0) % total_batches
@@ -1958,14 +1969,22 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # takilir; kaydi tutmaya gerek yok, state sismesin.
     entered = state.setdefault("entered_candles", {})
     cutoff_ms = int(time.time() * 1000) - 2 * CANDLE_1H_MS
+    def _ts_ok(ts):
+        try:
+            return int(ts or 0) >= cutoff_ms
+        except (TypeError, ValueError):
+            return False
     state["entered_candles"] = {s: ts for s, ts in entered.items()
-                                if int(ts or 0) >= cutoff_ms}
+                                if _ts_ok(ts)}
     u["scanned_this_cycle"] = scanned
     u["scanned_coins"] = len(scanned)
+    if scanned:
+        # Olculen tarama suresi (tahmin yerine gercek deger).
+        u["full_sweep_minutes_est"] = round((time.time() - _scan_t0) / 60, 1)
 
     # 3) Pozisyonlar yukarida (1b) yonetildi.
     # 4) Yeni islem ac (sadece bu dongude taranan sinyal veren coinlerden)
-    #    Gunluk zarar limiti KALDIRILDI (Sanal 2026-12-08): bot zararda da
+    #    Gunluk zarar limiti YOK (Patron karari 2026-12-08): bot zararda da
     #    olsa durmadan calisir, yeni islem acmaya devam eder.
     state["daily_loss_limit_hit"] = False
     gate_blocked = 0
