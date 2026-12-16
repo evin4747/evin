@@ -459,7 +459,7 @@ function renderRisk(d,equity){
  const marginPct=equity?usedMargin/equity*100:0;
  const mc=marginPct>=90?'var(--red)':marginPct>=60?'var(--gold)':'var(--green)';
  $('riskSub').textContent=dayLimit>0?('Limit −'+dayLimit.toFixed(1)+'%'):'LİMİT YOK · HEP ÇALIŞIYOR';
- $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||5}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${r.risk_per_trade_usd||20}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||10}x · -$${r.stop_loss_usd||20} · TP YOK</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||1440)>=180?Math.round((r.max_hold_minutes||1440)/60)+' sa':(r.max_hold_minutes||1440)+' dk'}</b></div>`;
+ $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||30}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${r.risk_per_trade_usd||20}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||10}x · -$${r.stop_loss_usd||20} · TP YOK</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||1440)>=180?Math.round((r.max_hold_minutes||1440)/60)+' sa':(r.max_hold_minutes||1440)+' dk'}</b></div>`;
 }
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
@@ -596,16 +596,16 @@ function drawLineCanvas(cvId,vals,color,fill){
   const last=vals[vals.length-1];
   ctx.fillStyle=color; ctx.beginPath(); ctx.arc(w-2,h-8-((last-mn)/rg)*(h-16),3.5,0,Math.PI*2); ctx.fill();
 }
-/* ---- LIVE MARKET CHART: OKX mumları, fallback state.json ---- */
+/* ---- LIVE MARKET CHART: OKX mumları, fallback state_g20v.json ---- */
 /* CANLI BTC: OKX ticker'dan her load() döngüsünde (10 sn) çekilir; OKX
-   cevap vermezse sessizce state.json'daki son fiyat kullanılır. */
+   cevap vermezse sessizce state_g20v.json'daki son fiyat kullanılır. */
 let liveBtcPrice=null;
 async function fetchLiveBtc(){
   try{
     const r=await fetch('https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT-SWAP',{cache:'no-store',signal:AbortSignal.timeout(5000)});
     const j=await r.json();
     if(j.code==='0'&&j.data&&j.data[0]&&j.data[0].last) liveBtcPrice=+j.data[0].last;
-  }catch(e){ /* sessiz fallback: state.json fiyatı kalır */ }
+  }catch(e){ /* sessiz fallback: state_g20v.json fiyatı kalır */ }
 }
 /* Mum önbelleği 60 sn geçerli: 60 sn içinde aynı sembol tekrar
    istenirse önbellek kullanılır, sonrası OKX'ten taze çekilir. */
@@ -630,7 +630,7 @@ async function drawChart(d){
   const svg=$('chart'), key=chosenSymbol(d);
   const sigRaw=(d.signals||{})[key]||{};
   /* Seçili sembol BTC ise grafik fiyatı canlı ticker'dan gelir;
-     başka sembolse state.json fiyatı kullanılır. */
+     başka sembolse state_g20v.json fiyatı kullanılır. */
   const sig=key==='BTC'&&liveBtcPrice!=null?{...sigRaw,price:liveBtcPrice}:sigRaw;
   $('chartSymbol').textContent=key+' · 1H · OKX';
   $('chartPrice').textContent=sig.price!=null?priceFmt(sig.price):'—';
@@ -641,8 +641,8 @@ async function drawChart(d){
   let data;
   try{ data=await fetchCandles(key); $('chartNote').textContent=''; }
   catch(e){
-    $('chartNote').textContent='Mum verisi OKX\'ten yüklenemedi — fiyat/EMA state.json\'dan gösteriliyor.';
-    svg.innerHTML=`<text x="450" y="180" text-anchor="middle" fill="#7c8793">Mum verisi OKX'ten yüklenemedi (${esc(e.message||'bağlantı hatası')})</text><text x="450" y="205" text-anchor="middle" fill="#7c8793">Panel state.json'dan çalışıyor: fiyat, EMA 9/21 ve yön yukarıda.</text>`;
+    $('chartNote').textContent='Mum verisi OKX\'ten yüklenemedi — fiyat/EMA state_g20v.json\'dan gösteriliyor.';
+    svg.innerHTML=`<text x="450" y="180" text-anchor="middle" fill="#7c8793">Mum verisi OKX'ten yüklenemedi (${esc(e.message||'bağlantı hatası')})</text><text x="450" y="205" text-anchor="middle" fill="#7c8793">Panel state_g20v.json'dan çalışıyor: fiyat, EMA 9/21 ve yön yukarıda.</text>`;
     return;
   }
   if(!data||data.length<2){ svg.innerHTML='<text x="450" y="190" text-anchor="middle" fill="#7c8793">Henüz yeterli mum verisi yok</text>'; return; }
@@ -867,8 +867,8 @@ function render(d){
   const open=pos.reduce((s,p)=>s+(+p.unrealized_pnl||0),0),equity=+(d.equity||0);
   const btcRaw=(d.signals||{}).BTC||{};
   /* BTC SWAP üst kartı her zaman canlı OKX ticker'dan (varsa);
-     yoksa state.json'daki son fiyat. FAIR P (EMA 21) botun
-     hesapladığı EMA olduğu için state.json'dan gelmeye devam eder. */
+     yoksa state_g20v.json'daki son fiyat. FAIR P (EMA 21) botun
+     hesapladığı EMA olduğu için state_g20v.json'dan gelmeye devam eder. */
   const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
   $('btcSpot').textContent=btc.price!=null?money0(btc.price):'—';
   $('fairP').textContent=btc.ema21!=null?priceFmt(btc.ema21):'—';
