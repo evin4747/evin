@@ -1,11 +1,13 @@
 name: EVIN Bot G20V
 
 # EVIN G20V botu GitHub sunucularinda 7/24 calisir.
-# Telefon/PC acik olmasi gerekmez: her 10 dakikada bir bot calisir,
+# Telefon/PC acik olmasi gerekmez: cron-job.org 5 dakikada bir
+# tetikler (GitHub schedule yedegi 10 dakikada bir), bot calisir,
 # state_g20v.json guncellenir ve repoya geri yazilir. Panel (GitHub Pages)
 # bu state_g20v.json'u okudugu icin canli kalir.
 # Strateji: 1H kirilim + 4H trend + hacim + 4H ADX>=25 + ATR stop +
-# BTC 1D ADX>=20 ve volatilite kapisi (backtest tur 9, G20V).
+# BTC 1D ADX>=20 ve volatilite kapisi (ortanca x0,9). Cikis: kar
+# hedefi YOK (Patron 2026-12-16), -$20 net stop veya 24 saat.
 # PAPER / SANAL: API key yok, gercek emir yok, hicbir secret kullanilmaz.
 
 on:
