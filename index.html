@@ -177,7 +177,7 @@ tr[data-sym]{cursor:pointer}
   <div class="ns-mid">
    <canvas id="nsphere"></canvas>
    <div class="ns-corner tl"><span>BTC FİYAT</span><b id="nsCornerBtc">—</b></div>
-   <div class="ns-corner tr"><span>BAKİYE</span><b id="nsCornerEq">—</b></div>
+   <div class="ns-corner tr"><span>EQUITY</span><b id="nsCornerEq">—</b></div>
    <div class="ns-corner bl"><span>KAZANMA</span><b id="nsCornerWin">—</b></div>
    <div class="ns-corner br"><span>AÇIK POZİSYON</span><b id="nsCornerOpen">—</b></div>
    <div class="ns-center"><b id="nsphereLead">—</b><small id="nsphereLeadSub">piyasa eğilimi</small></div>
@@ -342,7 +342,7 @@ function deriveModuleStatus(signals,d){
     if((s.volume_ratio||0)>=1.5) acc.volume.passed++; else acc.volume.failed++;
     if((s.signal==='LONG'||s.signal==='SHORT')&&!s.filtered) acc.breakout.passed++; else acc.breakout.failed++;
     if(Math.abs(s.momentum_pct||0)>=0.05) acc.volatility.passed++; else acc.volatility.failed++;
-    vote(acc.btc_direction, btcDir==='LONG'?'long':btcDir==='SHORT'?'short':'neutral');
+    if(sym==='BTC') vote(acc.btc_direction, btcDir==='LONG'?'long':btcDir==='SHORT'?'short':'neutral'); /* tek BTC gozlemi tek oy */
     /* --- 6 ek modül: bot.py'den gelen gerçek veri --- */
     if(s.trend_15m==='YUKARI') vote(acc.trend_15m,'long');
     else if(s.trend_15m==='ASAGI') vote(acc.trend_15m,'short');
@@ -435,11 +435,13 @@ function deriveModuleStatus(signals,d){
     lastVote.daily_limit=d.daily_loss_limit_hit?'FAIL':'PASS';
     lastVote.max_hold='PASS'; lastVote.fee_calc='PASS'; lastVote.stats_engine='PASS';
   }
-  return ALL_MODULE_IDS.map(id=>({...acc[id],id,name:LONGN[id]||id,status:'ACTIVE',evaluated:n,last_result:lastVote[id]||''}));
+  return ALL_MODULE_IDS.map(id=>{const a=acc[id];const ev=a.long+a.short+a.neutral+a.passed+a.failed;return {...a,id,name:LONGN[id]||id,status:'ACTIVE',evaluated:ev,last_result:lastVote[id]||''};});
 }
 function equityHistory(d){
-  if(Array.isArray(d.equity_history)&&d.equity_history.length>=2)
-    return d.equity_history.map(x=>+x.equity||0);
+  if(Array.isArray(d.equity_history)){
+    const pts=d.equity_history.map(x=>x&&+x.equity).filter(v=>Number.isFinite(v)&&v>0);
+    if(pts.length>=2) return pts;
+  }
   const start=+(d.risk&&d.risk.start_balance)||10000;
   const trades=(d.recent_trades||[]).slice().reverse();
   const h=[start]; let cur=start;
@@ -463,7 +465,7 @@ function renderRisk(d,equity){
  const marginPct=equity?usedMargin/equity*100:0;
  const mc=marginPct>=90?'var(--red)':marginPct>=60?'var(--gold)':'var(--green)';
  $('riskSub').textContent=dayLimit>0?('Limit −'+dayLimit.toFixed(1)+'%'):'LİMİT YOK · HEP ÇALIŞIYOR';
- $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${r.max_open_positions||30}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${r.risk_per_trade_usd||20}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${r.leverage||10}x · -$${r.stop_loss_usd||20} · TP YOK</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||1440)>=180?Math.round((r.max_hold_minutes||1440)/60)+' sa':(r.max_hold_minutes||1440)+' dk'}</b></div>`;
+ $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${esc(r.max_open_positions||30)}</b></div><div class="coin"><span class="muted">İşlem başına risk</span><b>$${esc(r.risk_per_trade_usd||20)}</b></div><div class="coin"><span class="muted">Kaldıraç / SL / TP</span><b>${esc(r.leverage||10)}x · -$${esc(r.stop_loss_usd||20)} · TP YOK</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||1440)>=180?Math.round((r.max_hold_minutes||1440)/60)+' sa':(r.max_hold_minutes||1440)+' dk'}</b></div>`;
 }
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
@@ -479,13 +481,13 @@ function drawEquityCurve(d){
  o+=`<path d="${line} L${x(h.length-1)} ${pt+ph} L${pl} ${pt+ph} Z" fill="url(#eqgrad)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/><circle cx="${x(h.length-1)}" cy="${y(last)}" r="3.5" fill="${col}"/>`;
  svg.innerHTML=o;
  const diff=last-start;
- $('eqSub').innerHTML=`<span class="${diff>=0?'green':'red'}">${diff>=0?'+':'−'}$${Math.abs(diff).toFixed(2)}</span> · ${(d.recent_trades||[]).length} kapanan işlemden`;
+ $('eqSub').innerHTML=`<span class="${diff>=0?'green':'red'}">${diff>=0?'+':'−'}$${Math.abs(diff).toFixed(2)}</span> · ${h.length} equity noktasından`;
 }
 function renderVotes(d){
  const mods=Array.isArray(d.module_status)?d.module_status:[];
  if(!mods.length){$('votesBox').innerHTML='<div class="empty">Modül verisi yok</div>';$('voteSub').textContent='—';return}
  const seg=[['long','#079b70'],['short','#df4560'],['neutral','#7c8793'],['passed','#2563eb'],['failed','#bd8b21']];
- $('voteSub').textContent=(+mods[0].evaluated||0)+' coin değerlendirildi · '+mods.length+' modül';
+ $('voteSub').textContent='modül başına en fazla '+Math.max(...mods.map(m=>+m.evaluated||0))+' kayıt değerlendirildi · '+mods.length+' modül';
  $('votesBox').innerHTML=mods.map(m=>{
   const tot=seg.reduce((s,[k])=>s+(+m[k]||0),0)||1;
   const bars=seg.map(([k,c])=>+m[k]?`<i style="width:${m[k]/tot*100}%;background:${c}" title="${k}: ${m[k]}"></i>`:'').join('');
@@ -505,8 +507,8 @@ function renderPerfExtra(d){
  const row=(t,val,c)=>`<div class="coin"><span>${t}</span><b class="${c||''}">${val}</b></div>`;
  /* Ortalamalar ve kar faktoru botun trades_history (son 2000)
     uzerinden hesapladigi state.metrics'ten okunur; yoksa son 50. */
- const avgWin=mt&&mt.avg_win!=null?+mt.avg_win:(w.length?sw/w.length:null);
- const avgLoss=mt&&mt.avg_loss!=null?+mt.avg_loss:(l.length?-sl/l.length:null);
+ const avgWin=mt&&mt.avg_win?+mt.avg_win:(w.length?sw/w.length:null);
+ const avgLoss=mt&&mt.avg_loss?+mt.avg_loss:(l.length?-sl/l.length:null);
  const pf=mt?(mt.profit_factor==null?(+mt.gross_win>0?'∞':'—'):(+mt.profit_factor).toFixed(2)):(sl?(sw/sl).toFixed(2):(sw?'∞':'—'));
  let h=row('Ortalama kazanç',avgWin==null?'—':m(avgWin),'green')+row('Ortalama kayıp',avgLoss==null?'—':m(avgLoss),'red');
  if(w.length)h+=row('En iyi işlem (son 50)',m(Math.max(...w)),'green');
@@ -514,7 +516,7 @@ function renderPerfExtra(d){
  h+=row('Kâr faktörü',pf);
  if(mt&&mt.max_drawdown!=null)h+=row('En büyük düşüş','-$'+Number(mt.max_drawdown).toFixed(2)+(mt.max_drawdown_pct!=null?' (%'+Number(mt.max_drawdown_pct).toFixed(2)+')':''),'red');
  if(mt&&mt.peak_equity!=null)h+=row('Tepe equity',money(mt.peak_equity));
- h+=`<div class="muted" style="padding-top:8px">${mt?('Son '+(mt.trades_in_metrics||0)+' kapanan işlemden (metrics)'):'Son '+v.length+' kapanan işlemden'}</div>`;
+ h+=`<div class="muted" style="padding-top:8px">${mt?('Son '+esc(mt.trades_in_metrics||0)+' kapanan işlemden (metrics)'):'Son '+v.length+' kapanan işlemden'}</div>`;
  el.innerHTML=h;
 }
 function holdFmt(p){
@@ -538,7 +540,7 @@ function renderPosBars(d){
 }
 function renderHotCoins(d){
   const el=$('hotCoins'); if(!el) return;
-  const rows=(d.market||[]).slice(0,8);
+  const rows=(d.market||[]).filter(r=>r.liquid).slice(0,8);
   if(!rows.length){ el.innerHTML='<div class="empty">Veri yok</div>'; return; }
   el.innerHTML=rows.map(r=>{
     const sig=r.filtered?'<span class="muted" title="'+esc(r.filter_reason||'')+'"><b>'+esc(r.signal||'BEKLE')+' · FİLTRE</b></span>':r.signal==='LONG'?'<span class="green"><b>LONG</b></span>':r.signal==='SHORT'?'<span class="red"><b>SHORT</b></span>':'<span class="muted">BEKLE</span>';
@@ -548,15 +550,15 @@ function renderHotCoins(d){
 function renderUniverse(d){
   const el=$('universeBox'); if(!el) return;
   const u=d.universe||{};
-  el.innerHTML=`<div class="coin"><span class="muted">Toplam USDT-SWAP</span><b>${u.total||0}</b></div><div class="coin"><span class="muted">Likit / işleme uygun</span><b>${u.tradable||0}</b></div><div class="coin"><span class="muted">İzleme listesi</span><b>${u.watchlist||0}</b></div><div class="coin"><span class="muted">Taranan coin</span><b>${u.scanned_coins||0}</b></div><div class="coin"><span class="muted">Tarama grubu</span><b>${(u.batch_index||0)+1} / ${u.total_batches||0}</b></div><div class="coin"><span class="muted">Tam tarama süresi</span><b>~${u.full_sweep_minutes_est||0} dk</b></div>`;
+  el.innerHTML=`<div class="coin"><span class="muted">Toplam USDT-SWAP</span><b>${esc(u.total||0)}</b></div><div class="coin"><span class="muted">Kripto / işleme uygun</span><b>${esc(u.tradable||0)}</b></div><div class="coin"><span class="muted">Kripto-dışı bloklanan</span><b>${esc(u.non_crypto_blocked!=null?u.non_crypto_blocked:(u.watchlist||0))}</b></div><div class="coin"><span class="muted">Taranan coin</span><b>${esc(u.scanned_coins||0)}</b></div><div class="coin"><span class="muted">Tarama grubu</span><b>${esc((+u.batch_index||0)+1)} / ${esc(u.total_batches||0)}</b></div><div class="coin"><span class="muted">Tam tarama süresi</span><b>~${esc(u.full_sweep_minutes_est||0)} dk</b></div>`;
 }
 function renderBook(d){
   const el=$('bookList'); if(!el) return;
-  const rows=(d.market||[]).slice(0,8);
+  const rows=(d.market||[]).filter(r=>r.liquid).slice(0,8);
   if(!rows.length){ el.innerHTML='<div class="empty">Veri yok</div>'; return; }
   el.innerHTML=rows.map((r,i)=>{
     const chg=(r.momentum_pct||0);
-    return `<div class="coin" data-sym="${esc(r.symbol)}"><span><b>${i+1}. ${esc(r.symbol)}</b><small>24s hacim $${fmtC(r.vol_usdt_24h)}</small></span><span class="coinright"><b>${priceFmt(r.price)}</b><small class="${chg>=0?'green':'red'}" style="display:block">Mom %${chg.toFixed(2)} · ${esc(r.signal||'—')}${r.filtered?' · FİLTRE':''}</small></span></div>`;
+    return `<div class="coin" data-sym="${esc(r.symbol)}"><span><b>${i+1}. ${esc(r.symbol)}</b><small>24s hacim $${fmtC(r.vol_usdt_24h)}</small></span><span class="coinright"><b>${priceFmt(r.price)}</b><small class="${chg>=0?'green':'red'}" style="display:block">Mom %${chg.toFixed(2)} · ${esc(r.signal||'—')}${r.filtered?' · FİLTRE':''}${r.stale?' · BAYAT':''}</small></span></div>`;
   }).join('');
 }
 let filter='all';
@@ -569,8 +571,8 @@ function renderMarket(){
   if(filter==='signal') rows=rows.filter(r=>(r.signal==='LONG'||r.signal==='SHORT')&&!r.filtered&&!r.stale);
   if(filter==='liquid') rows=rows.filter(r=>r.liquid);
   if(filter==='watch') rows=rows.filter(r=>!r.liquid);
-  if(q) rows=rows.filter(r=>r.symbol.includes(q));
-  const mc=$('marketCount'); if(mc) mc.textContent=rows.length+' coin gösteriliyor / toplam '+(STATE.market||[]).length;
+  if(q) rows=rows.filter(r=>String(r.symbol||'').includes(q));
+  const mc=$('marketCount'); if(mc) mc.textContent=Math.min(rows.length,200)+' coin gösteriliyor / toplam '+(STATE.market||[]).length+(rows.length>200?' (ilk 200)':'');
   const mc2=$('marketCount2'); if(mc2) mc2.textContent=rows.length+' / '+(STATE.market||[]).length;
   $('market').innerHTML=rows.slice(0,200).map(r=>`
     <tr data-sym="${esc(r.symbol)}"><td><b>${esc(r.symbol)}</b></td><td>${priceFmt(r.price)}</td><td>$${fmtC(r.vol_usdt_24h)}</td>
@@ -579,7 +581,7 @@ function renderMarket(){
     <td>${r.volume_ratio!=null?('×'+Number(r.volume_ratio).toFixed(2)):'—'}</td>
     <td>${esc(r.direction||'—')}</td>
     <td>${r.filtered?`<span class="tag wait" title="${esc(r.filter_reason||'')}">${esc(r.signal)} · FİLTRE</span>`:r.signal==='LONG'?'<span class="tag long">LONG</span>':r.signal==='SHORT'?'<span class="tag short">SHORT</span>':`<span class="tag wait">${esc(r.signal)}</span>`}</td>
-    <td>${r.filtered?`<span class="muted" title="${esc(r.filter_reason||'')}">${esc((r.filter_reason||'filtrelendi').slice(0,42))}</span>`:r.liquid?'<span class="tag hedge">LİKİT</span>':`<span class="tag wait">İZLEME${r.newly_listed?' · YENİ':''}</span>`}</td></tr>`).join('')
+    <td>${r.stale?'<span class="tag wait">BAYAT</span> ':''}${r.filtered?`<span class="muted" title="${esc(r.filter_reason||'')}">${esc(String(r.filter_reason||'filtrelendi').slice(0,42))}</span>`:r.liquid?'<span class="tag hedge">LİKİT</span>':`<span class="tag wait">İZLEME${r.newly_listed?' · YENİ':''}</span>`}</td></tr>`).join('')
     || '<tr><td colspan="10" class="empty">Sonuç yok.</td></tr>';
 }
 
@@ -616,12 +618,14 @@ function drawLineCanvas(cvId,vals,color,fill){
 /* ---- LIVE MARKET CHART: OKX mumları, fallback state_g20v.json ---- */
 /* CANLI BTC: OKX ticker'dan her load() döngüsünde (30 sn) çekilir; OKX
    cevap vermezse sessizce state_g20v.json'daki son fiyat kullanılır. */
-let liveBtcPrice=null;
+let liveBtcPrice=null, liveBtcAt=0;
+function liveBtcFresh(){ return liveBtcPrice!=null && (Date.now()-liveBtcAt)<120000; }
 async function fetchLiveBtc(){
   try{
     const r=await fetch('https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT-SWAP',{cache:'no-store',signal:AbortSignal.timeout(5000)});
     const j=await r.json();
-    if(j.code==='0'&&j.data&&j.data[0]&&j.data[0].last) liveBtcPrice=+j.data[0].last;
+    const _lp=j.data&&j.data[0]?+j.data[0].last:NaN;
+    if(j.code==='0'&&Number.isFinite(_lp)&&_lp>0){ liveBtcPrice=_lp; liveBtcAt=Date.now(); }
   }catch(e){ /* sessiz fallback: state_g20v.json fiyatı kalır */ }
 }
 /* Mum önbelleği 60 sn geçerli: 60 sn içinde aynı sembol tekrar
@@ -648,7 +652,7 @@ async function drawChart(d){
   const sigRaw=(d.signals||{})[key]||{};
   /* Seçili sembol BTC ise grafik fiyatı canlı ticker'dan gelir;
      başka sembolse state_g20v.json fiyatı kullanılır. */
-  const sig=key==='BTC'&&liveBtcPrice!=null?{...sigRaw,price:liveBtcPrice}:sigRaw;
+  const sig=key==='BTC'&&liveBtcFresh()?{...sigRaw,price:liveBtcPrice}:sigRaw;
   $('chartSymbol').textContent=key+' · 1H · OKX';
   $('chartPrice').textContent=sig.price!=null?priceFmt(sig.price):'—';
   $('ema9').textContent=sig.ema9!=null?priceFmt(sig.ema9):'—';
@@ -847,8 +851,8 @@ function renderShell(d){
   if(nsS) nsS.textContent=dirT?('%'+leadPct+' eğilim · '+dirT+' yön oyu'):'henüz yön oyu yok';
   const active=mods.filter(m=>{ const t=(+m.long||0)+(+m.short||0)+(+m.neutral||0)+(+m.passed||0)+(+m.failed||0); return t>0; }).length;
   const lf=$('nsFootLeft'), rf=$('nsFootRight');
-  if(lf){ const lt=d.lifetime||{}; lf.innerHTML='işlem <b>'+(lt.total_trades||d.total_trades||0)+'</b> → açık <b>'+(d.open_positions||[]).length+'</b> · stop <b>'+(lt.losing_trades||d.losing_trades||0)+'</b>'; }
-  if(rf){ const b=(d.signals&&d.signals.BTC)||{}; rf.innerHTML=b.price?('BTC <b>'+Number(b.price).toLocaleString('en-US',{maximumFractionDigits:0})+'</b> · '+((b.direction||'').toUpperCase()||'—')):'—'; }
+  if(lf){ const lt=d.lifetime||{}; lf.innerHTML='işlem <b>'+esc(lt.total_trades||d.total_trades||0)+'</b> → açık <b>'+(d.open_positions||[]).length+'</b> · kayıp <b>'+esc(lt.losing_trades||d.losing_trades||0)+'</b>'; }
+  if(rf){ const b=(d.signals&&d.signals.BTC)||{}; rf.innerHTML=b.price?('BTC <b>'+Number(b.price).toLocaleString('en-US',{maximumFractionDigits:0})+'</b> · '+esc((b.direction||'').toUpperCase()||'—')):'—'; }
   $('meshstatus').textContent='● '+active+' AKTİF / '+mods.length+' MODÜL';
   renderTopModules(d, mods);
   /* yörünge köşe bilgileri */
@@ -887,7 +891,7 @@ function render(d){
   /* BTC SWAP üst kartı her zaman canlı OKX ticker'dan (varsa);
      yoksa state_g20v.json'daki son fiyat. FAIR P (EMA 21) botun
      hesapladığı EMA olduğu için state_g20v.json'dan gelmeye devam eder. */
-  const btc=liveBtcPrice!=null?{...btcRaw,price:liveBtcPrice}:btcRaw;
+  const btc=liveBtcFresh()?{...btcRaw,price:liveBtcPrice}:btcRaw;
   $('btcSpot').textContent=btc.price!=null?money0(btc.price):'—';
   $('fairP').textContent=btc.ema21!=null?priceFmt(btc.ema21):'—';
   const edge=btc.ema9!=null&&btc.ema21?((btc.ema9-btc.ema21)/btc.ema21*100):0;
@@ -911,19 +915,22 @@ function render(d){
   $('totalTrades').textContent=total;
   $('longShort').textContent=`${d.long_trades||0} LONG · ${d.short_trades||0} SHORT`;
   $('openCount').textContent=pos.length;
+  const _ps=$('positionSummary'); if(_ps){ const _max=(d.risk&&+d.risk.max_open_positions)||30; const _pm=(d.close_manager&&+d.close_manager.price_missing)||0; _ps.textContent=pos.length+' / '+_max+' işlem'+(pos.length>=_max?' · LİMİT DOLU':'')+(_pm>0?' · ⚠ '+_pm+' pozisyon fiyatı alınamadı':''); }
   $('scanInfo').textContent=`${(d.universe&&d.universe.scanned_coins)||0} coin tarandı`;
-  const ageMin=d.updated_at?Math.floor((Date.now()-new Date(d.updated_at).getTime())/60000):null,stale=ageMin!==null&&ageMin>CFG.staleMin;
+  const _updMs=d.updated_at?new Date(d.updated_at).getTime():NaN;
+  const ageMin=Number.isFinite(_updMs)?Math.floor((Date.now()-_updMs)/60000):null;
+  const stale=ageMin===null||ageMin>CFG.staleMin||ageMin<-5;
   $('exchange').textContent=d.exchange||'OKX';
   $('leverage').textContent=((d.risk&&d.risk.leverage)||'—')+'X';
   $('scanned').textContent=(d.universe&&d.universe.scanned_coins)||'—';
   const sigCount=Object.values(d.signals||{}).filter(v=>!v.stale&&!v.taranamadi&&!v.filtered&&(v.signal==='LONG'||v.signal==='SHORT')).length;
   $('signals').textContent=sigCount;
   const g=d.gates||{};
-  const gs=$('gateStatus'); if(gs){ gs.textContent=g.open?'● AÇIK':'● KAPALI'; gs.className=g.open?'green':'red'; }
+  const gs=$('gateStatus'); if(gs){ const _gMs=g.updated_at?new Date(g.updated_at).getTime():NaN; const _gAge=Number.isFinite(_gMs)?Math.floor((Date.now()-_gMs)/60000):null; const _gStale=_gAge===null||_gAge>60||_gAge<-5; gs.textContent=g.gates_enabled===false?'● DEVRE DIŞI':(_gStale?'● BAYAT':(g.open?'● AÇIK':'● KAPALI'))+(_gAge!=null&&_gAge>=0?' ('+_gAge+' dk)':''); gs.className=(!_gStale&&g.open&&g.gates_enabled!==false)?'green':'red'; }
   const gv=$('gateVals'); if(gv) gv.textContent='ADX '+(g.adx!=null?g.adx:'—')+' · ATR '+(g.atr!=null?Math.round(g.atr):'—')+' / ortanca '+(g.atr_median!=null?Math.round(g.atr_median):'—')+(g.vol_gate_factor!=null?' ×'+g.vol_gate_factor:'');
   const gr=$('gateReason'); if(gr) gr.textContent=g.reason||'—';
   const gb=$('gateBlocked'); if(gb) gb.textContent=(d.gates_blocked&&d.gates_blocked.gate_blocked!=null)?d.gates_blocked.gate_blocked:'—';
-  $('updated').textContent=d.updated_at?new Date(d.updated_at).toLocaleString('tr-TR'):'—';
+  $('updated').textContent=Number.isFinite(_updMs)?new Date(_updMs).toLocaleString('tr-TR'):'bilinmiyor';
   const lb=$('liveBadge'); if(lb){ lb.textContent=stale?'● VERİ ESKİ / BOT DURDU':'● CANLI ÇALIŞIYOR'; lb.style.color=stale?'#df4560':''; }
   $('refresh').textContent=new Date().toLocaleTimeString('tr-TR');
   $('closed').textContent=total;
@@ -932,7 +939,7 @@ function render(d){
   $('historycount').textContent=(d.recent_trades||[]).length+' kayıt';
   $('positions').innerHTML=pos.length?pos.map(p=>{
     let profit=+p.unrealized_pnl||0,side=(p.direction||'').toUpperCase();
-    return `<tr data-sym="${esc(p.symbol)}"><td><b>${esc(p.symbol)}</b></td><td class="${side==='LONG'?'green':'red'}">${side}</td><td>${priceFmt(p.entry)}</td><td>${priceFmt(p.current_price)}</td><td>${money(p.margin)}</td><td>${holdFmt(p)}</td><td class="${(+p.unrealized_pnl_pct||0)>=0?'green':'red'}">${pct(p.unrealized_pnl_pct)}</td><td class="${profit>=0?'green':'red'}">${money(profit)}</td></tr>`;
+    return `<tr data-sym="${esc(p.symbol)}"><td><b>${esc(p.symbol)}</b></td><td class="${side==='LONG'?'green':'red'}">${esc(side)}${p.overdue_no_price?' · FİYAT YOK':''}</td><td>${priceFmt(p.entry)}</td><td>${priceFmt(p.current_price)}</td><td>${money(p.margin)}</td><td>${holdFmt(p)}</td><td class="${(+p.unrealized_pnl_pct||0)>=0?'green':'red'}">${pct(p.unrealized_pnl_pct)}</td><td class="${profit>=0?'green':'red'}">${money(profit)}</td></tr>`;
   }).join(''):'<tr><td colspan="8" class="empty">Şu anda açık pozisyon yok.</td></tr>';
   const trades=d.recent_trades||[];
   const feedRows=(d.feed||[]).slice(0,10).map(f=>`<div class="log"><span class="logtime">—</span><b class="action muted">INFO</b><b>SYSTEM</b><span class="muted">${esc(f)}</span></div>`).join('');
@@ -963,7 +970,7 @@ function render(d){
   drawLineCanvas('riskCanvas',equityHistory(d),equity>=(+(d.risk&&d.risk.start_balance)||10000)?'#079b70':'#df4560',true);
   const top20=Object.values(d.signals||{}).slice().sort((a,b)=>(b.vol_usdt_24h||0)-(a.vol_usdt_24h||0)).slice(0,20).map(s=>((s.ema9-s.ema21)/(s.ema21||1)*100));
   drawLineCanvas('edgeCanvas',top20,'#2563eb',false);
-  $('riskNote').textContent='Equity geçmişi · '+(d.recent_trades||[]).length+' kapanan işlem · başlangıç $'+Number((d.risk&&d.risk.start_balance)||10000).toLocaleString('en-US');
+  $('riskNote').textContent='Equity geçmişi · '+equityHistory(d).length+' nokta · başlangıç $'+Number((d.risk&&d.risk.start_balance)||10000).toLocaleString('en-US');
   $('edgeNote').textContent=top20.length?('EMA ayrışması % · '+top20.length+' coin · aralık %'+Math.min(...top20).toFixed(2)+' / %'+Math.max(...top20).toFixed(2)):'—';
   $('riskSub2').textContent=Number((d.risk&&d.risk.daily_max_loss_pct)||0)>0?('Günlük limit −'+Number((d.risk&&d.risk.daily_max_loss_pct)||3).toFixed(1)+'%'):'Günlük limit yok · hep çalışıyor';
   drawChart(d).catch(e=>console.error(e));
@@ -979,22 +986,27 @@ tickClock(); setInterval(tickClock,1000);
 let loadSeq=0;
 async function fetchState(){
  const t='?t='+Date.now();
- try{
-  const r=await fetch('https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json'+t,{cache:'no-store'});
-  if(r.ok)return r;
- }catch(e){/* ag hatasi: gorele adrese dus */}
- const r2=await fetch('state_g20v.json'+t,{cache:'no-store'});
- if(!r2.ok)throw Error('HTTP '+r2.status);
- return r2;
+ const urls=['https://raw.githubusercontent.com/evin4747/evin/main/state_g20v.json'+t,'state_g20v.json'+t];
+ let lastErr=null;
+ for(const u of urls){
+  try{
+   const r=await fetch(u,{cache:'no-store'});
+   if(!r.ok){ lastErr=Error('HTTP '+r.status); continue; }
+   const d=await r.json(); /* bozuk JSON'da da yedek adres denenir */
+   if(!d||typeof d!=='object') throw Error('state boş/bozuk');
+   return d;
+  }catch(e){ lastErr=e; }
+ }
+ throw lastErr||Error('state alınamadı');
 }
 async function load(){
  const seq=++loadSeq;
  try{
-  const [r]=await Promise.all([fetchState(),fetchLiveBtc()]);
-  const d=await r.json();
+  const [d]=await Promise.all([fetchState(),fetchLiveBtc()]);
   if(seq!==loadSeq)return; /* eski cevap yeniyi ezmesin */
   render(d);
  }catch(e){
+  const lb=$('liveBadge'); if(lb){ lb.textContent='● BAĞLANTI YOK / VERİ ESKİ'; lb.style.color='#df4560'; }
   $('feedLine').textContent='● LIVE FEED • state_g20v.json okunamadı: '+e.message+' — İnternet bağlantınızı ve GitHub erişimini kontrol edin; birkaç saniye sonra yeniden denenecek.';
   console.error(e);
  }

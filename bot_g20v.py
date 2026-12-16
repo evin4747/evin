@@ -221,6 +221,30 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _finite(v) -> bool:
+    """Sayi ve sonlu mu (NaN/Infinity/bool degil)?"""
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v))
+
+
+def _safe_int(v, default=0) -> int:
+    try:
+        return int(v) if _finite(v) else default
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_float(v, default=None):
+    return float(v) if _finite(v) else default
+
+
+def _round_sig(v: float, sig: int = 10) -> float:
+    """Cok kucuk fiyatlari 8 ondalikta sifira yuvarlamadan sakla."""
+    if v == 0 or not math.isfinite(v):
+        return v
+    return round(v, max(8, sig - 1 - int(math.floor(math.log10(abs(v))))))
+
+
 def log(msg: str) -> None:
     print(f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] {msg}", flush=True)
 
@@ -325,6 +349,7 @@ def fetch_universe() -> list[dict]:
 
     now_ms = int(time.time() * 1000)
     coins: list[dict] = []
+    _seen_inst: set[str] = set()
     for t in tickers:
         inst_id = t.get("instId", "")
         if not inst_id.endswith("-USDT-SWAP"):
@@ -335,8 +360,11 @@ def fetch_universe() -> list[dict]:
             vol_ccy = float(t.get("volCcy24h") or 0)
         except (TypeError, ValueError):
             continue
-        if last <= 0:
+        if not (math.isfinite(last) and math.isfinite(vol_ccy)) or last <= 0:
             continue
+        if inst_id in _seen_inst:
+            continue  # ayni sembol iki kez gelirse evren ciflenmesin
+        _seen_inst.add(inst_id)
         vol_usdt = last * vol_ccy
         info = inst_by_id.get(inst_id, {})
         state = info.get("state", "")
@@ -348,6 +376,9 @@ def fetch_universe() -> list[dict]:
         if list_time:
             try:
                 age_days = (now_ms - int(list_time)) / 86_400_000
+                # Gelecek tarihli listTime bozuk veridir; coin kalici
+                # "yeni" sayilip evrenden dusmesin, yasi 0 sayilir ama
+                # 7 gun filtresi yine uygulanir.
                 newly_listed = age_days < NEW_LISTING_DAYS
             except (TypeError, ValueError):
                 age_days = None
@@ -397,10 +428,13 @@ def fetch_ticker(inst_id: str) -> dict:
         raise RuntimeError(f"Ticker verisi bos: {inst_id}")
     item = data[0]
     last = float(item.get("last") or 0)
-    if last <= 0:
+    if not math.isfinite(last) or last <= 0:
         raise RuntimeError(f"Gecersiz ticker fiyati: {inst_id}")
-    return {"last": last, "bid": float(item.get("bidPx") or 0),
-            "ask": float(item.get("askPx") or 0)}
+    bid = float(item.get("bidPx") or 0)
+    ask = float(item.get("askPx") or 0)
+    return {"last": last,
+            "bid": bid if math.isfinite(bid) and bid > 0 else 0.0,
+            "ask": ask if math.isfinite(ask) and ask > 0 else 0.0}
 
 def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> list[dict]:
     """Mumlar. OKX en yeniden eskiye doner; biz eskiye gore siralariz.
@@ -409,6 +443,12 @@ def fetch_candles(inst_id: str, limit: int = CANDLE_LIMIT, bar: str = BAR) -> li
                    {"instId": inst_id, "bar": bar, "limit": str(limit)})["data"]
     candles = []
     for row in data:
+        try:
+            _vals = [float(row[i]) for i in range(1, 6)]
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not all(math.isfinite(v) for v in _vals):
+            continue  # NaN/Infinity mum sinyale/pozisyona girmesin
         # [ts, open, high, low, close, vol, volCcy, volCcyQuote, confirm]
         # confirm: "1" = kapanmis mum, "0" = henuz kapanmamis (canli) mum
         candles.append({
@@ -616,10 +656,12 @@ def adx_series(highs: list[float], lows: list[float], closes: list[float],
             dx[i] = 100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) > 0 else 0.0
     adx = [None] * len(closes)
     if len(closes) >= 2 * n - 1:
-        first = sum(dx[n - 1:2 * n - 1]) / n
+        # Duz (flat) seride dx None kalabilir; None'lar 0 sayilir,
+        # yoksa sum() TypeError verir ve coin hic taranamaz.
+        first = sum(v or 0.0 for v in dx[n - 1:2 * n - 1]) / n
         adx[2 * n - 2] = first
         for i in range(2 * n - 1, len(closes)):
-            adx[i] = (adx[i - 1] * (n - 1) + dx[i]) / n
+            adx[i] = (adx[i - 1] * (n - 1) + (dx[i] or 0.0)) / n
     return adx
 
 
@@ -633,6 +675,16 @@ def fetch_daily_gates() -> dict:
     candles = fetch_candles("BTC-USDT-SWAP", limit=100, bar="1D")
     if candles and not candles[-1].get("confirm", True):
         candles = candles[:-1]
+    # Bayat 1D veri: son tamamlanmis gunluk mum 3 gunden eskiyse veri
+    # guvenilmez; kapilar guvenli modda kapali (updated_at taze olsa da).
+    if candles and (time.time() * 1000 - candles[-1]["ts"]) > 3 * 86_400_000:
+        return {"adx": None, "atr": None, "atr_median": None,
+                "adx_open": False, "vol_open": False,
+                "open": not GATES_ENABLED,
+                "gates_enabled": GATES_ENABLED,
+                "updated_at": now_iso(),
+                "reason": ("kapilar kaldirildi (Patron karari)" if not GATES_ENABLED
+                           else "1D mum bayat, guvenli mod")}
     if len(candles) < 40:
         return {"adx": None, "atr": None, "atr_median": None,
                 "adx_open": False, "vol_open": False,
@@ -1192,7 +1244,7 @@ def load_state(path: Path) -> dict:
             # Tip dogrulama: JSON gecerli ama alanlar bozuk tipteyse bot
             # her turda cokmesin; yedek alip guvenli varsayilana don.
             def _is_num(v):
-                return isinstance(v, (int, float)) and not isinstance(v, bool)
+                return _finite(v)
             if (not _is_num(st.get("balance")) or not _is_num(st.get("equity"))
                     or not isinstance(st.get("open_positions"), list)):
                 log("state alan tipleri bozuk (balance/equity/open_positions), "
@@ -1263,6 +1315,55 @@ def load_state(path: Path) -> dict:
                     "(50'lik pencereden; dusmus islemler bilinmiyor)")
             # risk / strateji ayarlari koddan gelir; eski state.json'daki
             # bayat degerler korunmaz, her acilista guncel sabitlerle ezilir.
+            # Ic alan tipleri: bozuk tip her turda cokme dongusu
+            # yaratmasin; sayisal alanlar guvenli degere cekilir.
+            for _p in st["open_positions"]:
+                if not _finite(_p.get("unrealized_pnl")):
+                    _p["unrealized_pnl"] = 0.0
+                if not _finite(_p.get("unrealized_pnl_pct")):
+                    _p["unrealized_pnl_pct"] = 0.0
+                if not _finite(_p.get("leverage")):
+                    _p["leverage"] = LEVERAGE
+                if not isinstance(_p.get("opened_at"), str):
+                    _p["opened_at"] = now_iso()
+            st["equity_history"] = [
+                x for x in st.get("equity_history", [])
+                if isinstance(x, dict) and _finite(x.get("equity"))]
+            if not _finite(st.get("peak_equity")):
+                st["peak_equity"] = None
+            if not isinstance(st.get("metrics"), dict):
+                st["metrics"] = {}
+            for _k in ("max_drawdown", "max_drawdown_pct", "peak_equity",
+                       "profit_factor", "avg_win", "avg_loss",
+                       "gross_win", "gross_loss"):
+                if st["metrics"].get(_k) is not None and not _finite(st["metrics"].get(_k)):
+                    st["metrics"][_k] = None
+            for _k in ("total_trades", "winning_trades", "losing_trades",
+                       "long_trades", "short_trades"):
+                st["lifetime"][_k] = _safe_int(st["lifetime"].get(_k))
+            if not _finite(st["lifetime"].get("realized_pnl")):
+                st["lifetime"]["realized_pnl"] = round(
+                    float(st["balance"]) - START_BALANCE, 2)
+            if not _finite(st.get("daily_start_equity")):
+                st["daily_start_equity"] = st.get("equity", START_BALANCE)
+            if not _finite(st.get("daily_pnl")):
+                st["daily_pnl"] = 0.0
+            st["universe"]["batch_index"] = _safe_int(
+                st["universe"].get("batch_index"))
+            st["universe"]["total_batches"] = _safe_int(
+                st["universe"].get("total_batches"))
+            st["signals"] = {k: v for k, v in st.get("signals", {}).items()
+                             if isinstance(v, dict)}
+            st["entered_candles"] = {
+                k: _safe_int(v) for k, v in st.get("entered_candles", {}).items()
+                if _safe_int(v) > 0}
+            if not isinstance(st.get("gates"), dict):
+                st["gates"] = {}
+            if not isinstance(st.get("price_missing"), dict):
+                st["price_missing"] = {"count": 0, "last_at": None,
+                                       "last_symbol": None}
+            st["price_missing"]["count"] = _safe_int(
+                st["price_missing"].get("count"))
             st["risk"] = base["risk"]
             st["strategy"] = base["strategy"]
             st["timeframe"] = base["timeframe"]
@@ -1273,11 +1374,24 @@ def load_state(path: Path) -> dict:
     return default_state()
 
 
+def _json_safe(obj):
+    """NaN/Infinity JSON'a gecersiz literal olarak yazilmasin
+    (panel JSON.parse reddeder); sonlu olmayan sayilar None olur."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
 def save_state(path: Path, state: dict) -> None:
     state["updated_at"] = now_iso()
     tmp = path.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+        json.dump(_json_safe(state), f, ensure_ascii=False, indent=2,
+                  allow_nan=False)
     os.replace(tmp, path)
 
 
@@ -1322,20 +1436,20 @@ def recalc_stats(state: dict) -> None:
     state["trades_per_hour"] = sum(
         1 for t in hist if isinstance(t, dict)
         and _num(t.get("closed_at_ms")) is not None
-        and now_ms - _num(t["closed_at_ms"]) <= 3_600_000)
+        and 0 <= now_ms - _num(t["closed_at_ms"]) <= 3_600_000)
     holds = [_num(t.get("hold_seconds")) for t in hist if isinstance(t, dict)]
-    holds = [h for h in holds if h]
+    holds = [h for h in holds if h and h > 0]
     state["avg_hold_seconds"] = round(sum(holds) / len(holds)) if holds else 0
     # toplam PnL = bakiye - baslangic + acik pozisyon gerceklesmemis PnL
-    unreal = sum(p.get("unrealized_pnl", 0.0) for p in state.get("open_positions", []))
+    unreal = sum(_safe_float(p.get("unrealized_pnl"), 0.0)
+                 for p in state.get("open_positions", [])
+                 if isinstance(p, dict))
     state["equity"] = round(state["balance"] + unreal, 2)
     state["total_pnl"] = round(state["equity"] - START_BALANCE, 2)
     state["total_pnl_pct"] = round(state["total_pnl"] / START_BALANCE * 100, 2) if START_BALANCE else 0.0
     # Metrikler: trades_history (son 2000 kapanis) uzerinden.
     hist_pnls = [float(t["pnl"]) for t in state.get("trades_history", [])
-                 if isinstance(t, dict)
-                 and isinstance(t.get("pnl"), (int, float))
-                 and not isinstance(t.get("pnl"), bool)]
+                 if isinstance(t, dict) and _finite(t.get("pnl"))]
     gross_win = sum(x for x in hist_pnls if x > 0)
     gross_loss = -sum(x for x in hist_pnls if x < 0)
     win_pnls = [x for x in hist_pnls if x > 0]
@@ -1356,9 +1470,9 @@ def recalc_stats(state: dict) -> None:
     # Max drawdown: baslangictan beri tepe (peak_equity) ayrica tutulur;
     # equity_history son 500 turla sinirli oldugu icin tek basina yetmez.
     eq_vals = [float(x["equity"]) for x in state.get("equity_history", [])
-               if isinstance(x, dict) and x.get("equity") is not None]
+               if isinstance(x, dict) and _finite(x.get("equity"))]
     _prev_peak = state.get("peak_equity")
-    peak = max(([float(_prev_peak)] if _prev_peak is not None else [])
+    peak = max(([float(_prev_peak)] if _finite(_prev_peak) else [])
                + eq_vals + [state["equity"]])
     state["peak_equity"] = round(peak, 2)
     max_dd = 0.0
@@ -1376,9 +1490,9 @@ def recalc_stats(state: dict) -> None:
     if _dd_now > max_dd:
         max_dd = _dd_now
         max_dd_pct = _dd_now / peak * 100 if peak else 0.0
-    if _prev_dd is not None and float(_prev_dd) > max_dd:
+    if _finite(_prev_dd) and float(_prev_dd) > max_dd:
         max_dd = float(_prev_dd)
-        max_dd_pct = (float(_prev_dd_pct) if _prev_dd_pct is not None
+        max_dd_pct = (float(_prev_dd_pct) if _finite(_prev_dd_pct)
                       else (max_dd / peak * 100 if peak else 0.0))
     state["metrics"]["max_drawdown"] = round(max_dd, 2)
     state["metrics"]["max_drawdown_pct"] = round(max_dd_pct, 2)
@@ -1415,12 +1529,14 @@ def entry_guard(state: dict, symbol: str, sig: dict,
         return False, "candle_ts yok, sinyal tazeligi dogrulanamadi"
     try:
         candle_ts = int(candle_ts)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False, f"candle_ts gecersiz ({candle_ts!r})"
     if now_ms is None:
         now_ms = int(time.time() * 1000)
     close_ms = candle_ts + CANDLE_1H_MS
     age_min = (now_ms - close_ms) / 60_000
+    if age_min < -1:
+        return False, "sinyal mumu gelecekte (kapanmamis/bozuk veri)"
     if age_min > ENTRY_MAX_AGE_MIN:
         return False, (f"sinyal mumu eski (kapanistan {age_min:.0f} dk gecti, "
                        f"sinir {ENTRY_MAX_AGE_MIN} dk)")
@@ -1428,7 +1544,7 @@ def entry_guard(state: dict, symbol: str, sig: dict,
     # (pozisyon kapansa bile). Stop sonrasi ayni sinyalle yeniden
     # girmek kayip serisini ucret odeyerek uzatir.
     entered = state.get("entered_candles") or {}
-    if int(entered.get(symbol) or 0) == candle_ts:
+    if _safe_int(entered.get(symbol)) == candle_ts:
         return False, "bu 1H mumuyla zaten giris yapildi (tekrar giris engellendi)"
     if any(p["symbol"] == symbol for p in state.get("open_positions", [])):
         return False, "bu sembolde zaten acik pozisyon var"
@@ -1436,11 +1552,14 @@ def entry_guard(state: dict, symbol: str, sig: dict,
 
 
 def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict | None:
-    equity = state.get("equity", START_BALANCE)
+    equity = _safe_float(state.get("equity"), START_BALANCE)
     entry = signal["price"]
     sl_dist = signal.get("sl_dist") or 0.0
-    if sl_dist <= 0 or entry <= 0:
+    if not _finite(entry) or not _finite(sl_dist) or sl_dist <= 0 or entry <= 0:
         log(f"  {symbol}: ATR stop mesafesi yok, islem acilmadi.")
+        return None
+    if equity <= 0:
+        log(f"  {symbol}: equity <= 0 (${equity:,.2f}), islem acilmadi.")
         return None
     # Patron tasarimi A boyutlandirma: notional, 1.5 ATR'lik hareket
     # ~ATR_RISK_USD ($20) edecek sekilde secilir. SL -$20 (~1.5 ATR);
@@ -1488,6 +1607,10 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         sl = entry * (1 - sl_pct)
     else:
         sl = entry * (1 + sl_pct)
+    if margin < 0.01 or sl <= 0 or not math.isfinite(sl):
+        log(f"  {symbol}: boyut/stop anlamsiz (marjin=${margin:.4f}, "
+            f"SL={sl}); islem acilmadi.")
+        return None
     if TP_ENABLED:
         tp_pct = (tp_usd + fee) / notional
         tp = entry * (1 + tp_pct) if direction == "LONG" else entry * (1 - tp_pct)
@@ -1498,16 +1621,16 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         "symbol": symbol,
         "instId": inst_id,
         "direction": direction,
-        "entry": round(entry, 8),
+        "entry": _round_sig(entry),
         "qty": round(qty, 6),
         "notional": round(notional, 2),
         "margin": round(margin, 2),
         "leverage": LEVERAGE,
-        "stop_loss": round(sl, 8),
-        "take_profit": round(tp, 8) if tp is not None else None,
+        "stop_loss": _round_sig(sl),
+        "take_profit": _round_sig(tp) if tp is not None else None,
         "opened_at": now_iso(),
         "opened_at_ms": int(time.time() * 1000),
-        "current_price": round(entry, 8),
+        "current_price": _round_sig(entry),
         "unrealized_pnl": 0.0,
         "unrealized_pnl_pct": 0.0,
         "tp_usd": round(tp_usd, 2) if tp_usd is not None else None,
@@ -1527,8 +1650,10 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
     gross = (exit_price - entry) / entry * direction_mult * pos["notional"]
     fee = pos["notional"] * FEE_RATE_ROUNDTRIP
     pnl = gross - fee
-    state["balance"] = round(state["balance"] + pnl, 2)
-    hold_s = int((time.time() * 1000 - pos["opened_at_ms"]) / 1000)
+    # Atomik kapanis: once her sey hesaplanir; bakiye en son islenir.
+    # Eksik alan/bozuk sayac hata verirse bakiye tekrar tekrar
+    # islenmez, pozisyon da yarim kapanmis kalmaz.
+    hold_s = max(0, int((time.time() * 1000 - pos["opened_at_ms"]) / 1000))
     trade = {
         "symbol": pos["symbol"],
         "direction": pos["direction"],
@@ -1536,40 +1661,39 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
         "exit": round(exit_price, 8),
         "qty": pos["qty"],
         "notional": pos["notional"],
-        "leverage": pos["leverage"],
+        "leverage": pos.get("leverage", LEVERAGE),
         "pnl": round(pnl, 2),
         "pnl_pct": round(pnl / pos["margin"] * 100, 2) if pos["margin"] else 0.0,
         "reason": reason,
-        "opened_at": pos["opened_at"],
+        "opened_at": pos.get("opened_at") or now_iso(),
         "closed_at": now_iso(),
         "closed_at_ms": int(time.time() * 1000),
         "hold_seconds": hold_s,
     }
+    lt = state.get("lifetime") if isinstance(state.get("lifetime"), dict) else {}
+    _lt_new = {
+        "total_trades": _safe_int(lt.get("total_trades")) + 1,
+        "winning_trades": _safe_int(lt.get("winning_trades")) + (1 if pnl > 0 else 0),
+        "losing_trades": _safe_int(lt.get("losing_trades")) + (0 if pnl > 0 else 1),
+        "long_trades": _safe_int(lt.get("long_trades")) + (1 if pos["direction"] == "LONG" else 0),
+        "short_trades": _safe_int(lt.get("short_trades")) + (0 if pos["direction"] == "LONG" else 1),
+        "realized_pnl": round((_safe_float(lt.get("realized_pnl"), 0.0)) + pnl, 2),
+    }
+    _new_balance = round(float(state["balance"]) + pnl, 2)
+    _daily = state.get("daily_pnl", 0.0)
+    if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
+        _daily = round((_safe_float(_daily, 0.0)) + pnl, 2)
+    # Buradan sonra hata verebilecek hesap yok; hepsi birlikte uygulanir.
+    state["balance"] = _new_balance
+    state["lifetime"] = _lt_new
+    state["daily_pnl"] = _daily
     state["recent_trades"].insert(0, trade)
     state["recent_trades"] = state["recent_trades"][:50]
     # Tam gecmis: son 2000 kapanis saklanir (ileri test analizi icin).
     history = state.setdefault("trades_history", [])
     history.insert(0, trade)
     state["trades_history"] = history[:2000]
-    # omurluk sayac: liste kesilmesinden etkilenmez, hic sifirlanmaz
-    lt = state.setdefault("lifetime", {
-        "total_trades": 0, "winning_trades": 0, "losing_trades": 0,
-        "long_trades": 0, "short_trades": 0, "realized_pnl": 0.0,
-    })
-    lt["total_trades"] = int(lt.get("total_trades") or 0) + 1
-    if pnl > 0:
-        lt["winning_trades"] = int(lt.get("winning_trades") or 0) + 1
-    else:
-        lt["losing_trades"] = int(lt.get("losing_trades") or 0) + 1
-    if pos["direction"] == "LONG":
-        lt["long_trades"] = int(lt.get("long_trades") or 0) + 1
-    else:
-        lt["short_trades"] = int(lt.get("short_trades") or 0) + 1
-    lt["realized_pnl"] = round(float(lt.get("realized_pnl") or 0.0) + pnl, 2)
     state["open_positions"] = [p for p in state["open_positions"] if p is not pos]
-    # gunluk PnL (gerceklesen)
-    if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
-        state["daily_pnl"] = round(state.get("daily_pnl", 0.0) + pnl, 2)
     log(f"  KAPANDI {pos['symbol']} {pos['direction']} cikis={exit_price} "
         f"PnL=${pnl:,.2f} ({reason}, {hold_s}s)")
     return trade
@@ -1594,9 +1718,16 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             # atlama yerine sayac + son zaman state'e yazilir, loglanir.
             price_missing_run += 1
             pm = state.setdefault("price_missing", {"count": 0})
-            pm["count"] = int(pm.get("count") or 0) + 1
+            pm["count"] = _safe_int(pm.get("count")) + 1
             pm["last_at"] = now_iso()
             pm["last_symbol"] = pos.get("symbol")
+            _age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
+            if _age_min >= MAX_HOLD_MINUTES:
+                # Fiyat yokken kapanis fiyati uydurulmaz; ama 24 saat
+                # asimi gorunur isaretlenir (panel uyarisi + log).
+                pos["overdue_no_price"] = True
+                log(f"  {pos.get('symbol')}: 24 saat doldu ama fiyat yok; "
+                    f"pozisyon fiyat gelince ilk turda kapanacak.")
             log(f"  {pos.get('symbol')}: fiyat yok, pozisyon bu tur "
                 f"kontrol edilemedi (toplam {pm['count']}).")
             continue
@@ -1611,7 +1742,8 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         last = info["last"]
         high = info["high"]
         low = info["low"]
-        pos["current_price"] = round(last, 8)
+        pos.pop("overdue_no_price", None)
+        pos["current_price"] = _round_sig(last)
         mult = 1 if pos["direction"] == "LONG" else -1
         # Kapanista kesilecek komisyon dusulur; equity iyimser gorunmesin.
         pos["unrealized_pnl"] = round(
@@ -1797,7 +1929,17 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
                                       "low": low, "candles": seq}
             time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
-            log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
+            if ticker is not None:
+                # Mum cekimi patlasa bile ticker ile SL/24sa kontrolu
+                # yapilir; pozisyon tamamen kor kalmaz.
+                log(f"  {inst_id}: mum alinamadi ({e}); ticker fiyatiyla "
+                    f"kontrol edilecek.")
+                price_by_inst[inst_id] = {"last": ticker["last"],
+                                          "high": ticker["last"],
+                                          "low": ticker["last"],
+                                          "candles": []}
+            else:
+                log(f"  Pozisyon fiyati alinamadi {inst_id}: {e}")
 
     return price_by_inst
 
@@ -1852,13 +1994,20 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     manage_open_positions(state, price_by_inst)
 
     # Gunluk kapilar (BTC 1D ADX + ATR ortanca): 30 dakikada bir tazele.
-    gates = state.get("gates") or {}
+    gates = state.get("gates") if isinstance(state.get("gates"), dict) else {}
     try:
         _last = gates.get("updated_at")
         _age_min = 9999
         if _last:
-            _age_min = (datetime.now(timezone.utc)
-                        - datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
+            try:
+                _dt = datetime.fromisoformat(str(_last).replace("Z", "+00:00"))
+                if _dt.tzinfo is None:
+                    _dt = _dt.replace(tzinfo=timezone.utc)
+                _age_min = (datetime.now(timezone.utc) - _dt).total_seconds() / 60
+            except (TypeError, ValueError):
+                _age_min = 9999  # bozuk damga: tazele, donma
+            if _age_min < 0:
+                _age_min = 9999  # gelecek damga: tazele, donma
         if ((_age_min > 30)
                 or (gates.get("vol_gate_factor") != VOL_GATE_FACTOR)
                 or (gates.get("gates_enabled") != GATES_ENABLED)
@@ -1877,10 +2026,12 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         _g_last = gates.get("updated_at")
         if _g_last:
             try:
-                _gate_age_min = (datetime.now(timezone.utc)
-                                 - datetime.fromisoformat(
-                                     _g_last.replace("Z", "+00:00"))
-                                 ).total_seconds() / 60
+                _gdt = datetime.fromisoformat(str(_g_last).replace("Z", "+00:00"))
+                if _gdt.tzinfo is None:
+                    _gdt = _gdt.replace(tzinfo=timezone.utc)
+                _gate_age_min = (datetime.now(timezone.utc) - _gdt).total_seconds() / 60
+                if _gate_age_min < 0:
+                    _gate_age_min = None
             except Exception:  # noqa: BLE001
                 _gate_age_min = None
         if _gate_age_min is None or _gate_age_min > 26 * 60:
@@ -1902,7 +2053,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     _scan_t0 = time.time()
     new_signals = 0
     for _ in range(max(scan_batches, 1) if total_batches else 0):
-        batch_idx = u.get("batch_index", 0) % total_batches
+        batch_idx = _safe_int(u.get("batch_index")) % total_batches
         batch = tradable[batch_idx * BATCH_SIZE:(batch_idx + 1) * BATCH_SIZE]
         log(f"Tarama grubu {batch_idx + 1}/{total_batches} ({len(batch)} coin): "
             + ", ".join(c["symbol"] for c in batch[:8])
@@ -1990,7 +2141,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     def _ts_ok(ts):
         try:
             return int(ts or 0) >= cutoff_ms
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
     state["entered_candles"] = {s: ts for s, ts in entered.items()
                                 if _ts_ok(ts)}
@@ -2010,6 +2161,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     #    olsa durmadan calisir, yeni islem acmaya devam eder.
     state["daily_loss_limit_hit"] = False
     gate_blocked = 0
+    # Boyutlandirma bayat equity ile yapilmasin: bu tur kapananlar
+    # bakiyeye islendi, girislerden once equity tazelenir.
+    recalc_stats(state)
 
     def _mark_limit_full(syms, why):
         # Limit dolunca kalan LONG/SHORT sinyaller panelde aktif sinyal
@@ -2109,7 +2263,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     feed_items = []
     for sym in scanned[:6]:
         s = state["signals"].get(sym, {})
-        feed_items.append(f"{sym} {s.get('signal', '-')} @ {s.get('price', 0):.4g} "
+        _fp = s.get("price") or 0
+        _fp_s = f"{_fp:,.2f}" if _finite(_fp) and _fp >= 100 else f"{_fp:.4g}"
+        feed_items.append(f"{sym} {s.get('signal', '-')} @ {_fp_s} "
                           f"4H {s.get('trend_4h', '-')} ADX {s.get('adx_4h', '-')}")
     if state["open_positions"]:
         feed_items.append(f"ACIK: {len(state['open_positions'])} pozisyon, "

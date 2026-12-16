@@ -238,7 +238,7 @@ def main() -> int:
     parser.add_argument("--out", default=None,
                         help="JSONL dosyasi (varsayilan: script yanindaki data/orderbook_snapshots.jsonl)")
     parser.add_argument("--once", action="store_true",
-                        help="Tek seferlik calisma (script her zaman bir kez calisip cikar; bot.py ile tutarli arayuz)")
+                        help="Tek seferlik calisma (script her zaman bir kez calisip cikar; bot_g20v.py ile tutarli arayuz)")
     parser.add_argument("--coins", type=int, default=DEFAULT_COINS,
                         help="Kac coin taranacak (varsayilan 30)")
     parser.add_argument("--levels", type=int, default=DEFAULT_LEVELS,
@@ -249,7 +249,8 @@ def main() -> int:
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
     out_path = args.out or os.path.join(script_dir, "data", "orderbook_snapshots.jsonl")
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    _out_dir = os.path.dirname(os.path.abspath(out_path))
+    os.makedirs(_out_dir, exist_ok=True)
 
     t0 = time.time()
     run_id = now_iso()
@@ -297,6 +298,11 @@ def main() -> int:
 
     if not snapshots:
         log("HATA: hic anlik goruntu alinamadi.")
+        return 1
+    if len(snapshots) < max(1, len(coins) // 2):
+        # Kismi basari yesil gorunmesin: yarisindan azi alindiysa
+        # veri boslugu gorunur olsun (yazilan satirlar korunur).
+        log(f"HATA: sadece {len(snapshots)}/{len(coins)} coin alinabildi.")
         return 1
     return 0
 
