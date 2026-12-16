@@ -25,8 +25,9 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   0,5 ATR'den fazla saptıysa girme; giriş, sinyal mumu kapanışından
   en fazla 25 dakika içinde olmalı; aynı 1H mumundan ikinci giriş yok
   (pozisyon stop olsa bile).
-- Cikis (Patron tasarimi 2026-12-13): komisyon dahil +$50 net kar /
-  -$20 net zarar; boyutlandirma 1,5 ATR = $20 olacak sekilde.
+- Cikis (Patron karari 2026-12-16): kar hedefi YOK; komisyon dahil
+  -$20 net zarar veya 24 saat dolunca kapanis. Boyutlandirma
+  1,5 ATR = $20 olacak sekilde aynen kalir.
 - Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
 - Risk: islem basina sabit $20, kaldirac 10x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
@@ -51,13 +52,14 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
   filtre olarak KULLANILMIYOR — sadece 27 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
-- SL/TP sabit dolar: +$50 / -$20 net (komisyon dahil). Max tutma 24 saat.
-- Sinyal/trend donusuyle kapanis YOK; cikis +$50 / -$20 / 24 saat.
+- Stop sabit dolar: -$20 net (komisyon dahil); kar hedefi yok.
+  Max tutma 24 saat.
+- Sinyal/trend donusuyle kapanis YOK; cikis -$20 / 24 saat.
 - Evren (Patron tasarimi 2026-12-13): OKX siniflandirmasiyla (instCategory
   == "1") tum kripto USDT-SWAP coinleri, hacim siniri yok. Kripto-disi
   perplar (hisse/ETF/emtia; bloklist yedek) izleme listesinde kalir.
   Acik pozisyonlar evren filtresine takilmaz, yonetilmeye devam eder.
-- SL/TP takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
+- Stop takibi canlı fiyatla (1m mum + ticker): 1H mumunun high/low'u
   zaten 1m uçlarını kapsadığı için backtestteki 1H kontrolüyle aynı
   uçları yakalar; sadece daha erken tepki verir.
 - Tur basina en fazla 10 yeni islem, en fazla 30 acik pozisyon.
@@ -116,20 +118,22 @@ GATES_ENABLED = True           # Patron karari 2026-12-16: kapilar geri acildi (
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
-# --- Patron tasarimi (2026-12-13): butun coinler, +$50 / -$20 ---------
+# --- Patron tasarimi: butun coinler, TP yok / -$20 -------------------
 # Patron'un karari: eski sistem gibi butun kripto coinler analiz edilsin,
-# kac islem olursa olsun; islem +$50 kar gorunce kapansin, -$20 zararda
-# kapansin. Pozisyon limiti: max 30 acik pozisyon (Patron 2026-12-14),
-# tur basina en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
+# kac islem olursa olsun. 2026-12-16 karariyla +$50 kar hedefi
+# kaldirildi; islem sadece -$20 zararda veya 24 saat dolunca kapanir.
+# Pozisyon limiti: max 30 acik pozisyon (Patron 2026-12-14), tur basina
+# en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
 # Boyutlandirma (backtest_patron1 sonrasi A tipi): notional, 1.5
 # ATR'lik hareket ~$20 edecek sekilde secilir (ATR_RISK_USD=20);
-# boylece -$20 stop ~1.5 ATR, +$50 hedef ~3.75 ATR olur. B tipi
-# (hedef 1.5 ATR, stop 0.6 ATR) backtestte felaket cikti: dar stop
-# gurultuye takiliyor, ucretler hesabi eritiyor. TP/SL fiyatlari komisyon dahil NET +$50/-$20 verecek
-# sekilde hesaplanir (kapanis PnL'i komisyon sonrasi tam hedef olur).
-TP_USD = 50.0
+# boylece -$20 stop ~1.5 ATR olur. B tipi (hedef 1.5 ATR, stop
+# 0.6 ATR) backtestte felaket cikti: dar stop gurultuye takiliyor,
+# ucretler hesabi eritiyor. Stop fiyati komisyon dahil NET -$20
+# verecek sekilde hesaplanir.
+TP_ENABLED = False  # Patron karari 2026-12-16: +$50 kar hedefi kaldirildi
+TP_USD = 50.0       # yalnizca TP yeniden acilirsa kullanilacak referans
 SL_USD = 20.0
-ATR_RISK_USD = 20.0  # A boyutlandirma: 1.5 ATR hareket = $20 (stop), TP 3.75 ATR
+ATR_RISK_USD = 20.0  # A boyutlandirma: 1.5 ATR hareket = $20 (stop)
 MAX_ENTRIES_PER_RUN = 10
 STATE_VERSION = "v3-patron"
 
@@ -164,7 +168,7 @@ UNIVERSE_REFRESH_MINUTES = 60
 # p*_universe.non_crypto_blocked birlesimi (147 sembol) — hisse/ETF/
 # emtia/forex perpetual'lari. Bloklistteki coinler izleme listesine
 # duser, yeni giris alamaz. ACIK POZISYONLAR bu filtreye takilmaz:
-# run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/TP/
+# run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/
 # max sure; trend donusu kapanisi kaldirildi); bloklanan coinlerdeki pozisyonlar da
 # yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
 UNIVERSE_TOP_N = 0  # 0 = sinir yok, butun kripto coinler (Patron tasarimi 2026-12-13)
@@ -211,7 +215,7 @@ NON_CRYPTO_BLOCKLIST = frozenset({
 
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
-# Acik pozisyon yonetimi (SL / TP / max sure) degismez; sinyal/trend
+# Acik pozisyon yonetimi (SL / max sure) degismez; sinyal/trend
 # donusuyle kapanis yoktur (kaldirildi).
 
 
@@ -1052,7 +1056,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi (2026-12-13): butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; cikis +$50 kar / -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif. Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; kar hedefi yok (Patron karari 2026-12-16), cikis -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1126,9 +1130,10 @@ def default_state() -> dict:
             "max_leverage": MAX_LEVERAGE,
             "leverage": LEVERAGE,
             "stop_loss": "-$20 net (sabit dolar)",
-            "take_profit": "+$50 net (sabit dolar)",
+            "take_profit": "yok (Patron karari 2026-12-16)",
+            "tp_enabled": TP_ENABLED,
             "stop_loss_usd": SL_USD,
-            "take_profit_usd": TP_USD,
+            "take_profit_usd": TP_USD if TP_ENABLED else None,
             "breakout_bars": BREAKOUT_N,
             "adx_min_4h": ADX_MIN,
             "volume_mult": VOL_MULT,
@@ -1183,8 +1188,11 @@ def load_state(path: Path) -> dict:
                     "yedek alınıp sıfırdan başlanıyor.")
                 _backup_state_file(path, "bozuk alan tipleri")
                 return default_state()
+            # take_profit zorunlu degil: TP kapaliyken yeni pozisyonlarda
+            # None olabilir; eski pozisyonlardaki sayisal deger korunur
+            # ama TP_ENABLED=False iken tetiklemez.
             _req_num = ("entry", "qty", "notional", "margin",
-                        "stop_loss", "take_profit", "opened_at_ms")
+                        "stop_loss", "opened_at_ms")
             _valid_pos = []
             for _p in st["open_positions"]:
                 if (isinstance(_p, dict) and _p.get("symbol")
@@ -1418,8 +1426,8 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         log(f"  {symbol}: ATR stop mesafesi yok, islem acilmadi.")
         return None
     # Patron tasarimi A boyutlandirma: notional, 1.5 ATR'lik hareket
-    # ~ATR_RISK_USD ($20) edecek sekilde secilir. SL -$20 (~1.5 ATR),
-    # TP +$50 (~3.75 ATR).
+    # ~ATR_RISK_USD ($20) edecek sekilde secilir. SL -$20 (~1.5 ATR);
+    # kar hedefi yok (Patron karari 2026-12-16).
     effective_risk_pct = sl_dist / entry + FEE_RATE_ROUNDTRIP
     notional = ATR_RISK_USD / effective_risk_pct
     # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
@@ -1436,7 +1444,7 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     used_margin = sum(p.get("margin", 0) for p in state["open_positions"])
     # Kismi marjin: bos marjin istenen boyuta yetmiyorsa islem tamamen
     # reddedilmez; pozisyon kalan marjine gore orantili kuculur ve
-    # $ hedefleri de ayni oranda kuculur (-$20/+$50 orani korunur).
+    # stop $ hedefi de ayni oranda kuculur.
     # Olcek %25'in altina inerse (risk <$5) anlamsiz boyut sayilir,
     # islem acilmaz.
     size_scale = 1.0
@@ -1452,20 +1460,22 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         log(f"  {symbol}: marjin kismi, pozisyon %{size_scale * 100:.0f} "
             f"boyutla aciliyor (notional=${notional:,.0f}).")
     direction = signal["signal"]  # LONG / SHORT
-    # TP/SL fiyatlari NET +$50 / -$20 verecek sekilde: kapanis PnL'i
-    # brut - komisyon oldugu icin brut hedefler komisyon kadar kaydirilir.
+    # Stop fiyati NET -$20 verecek sekilde: kapanis PnL'i brut -
+    # komisyon oldugu icin brut stop komisyon kadar kaydirilir.
     fee = notional * FEE_RATE_ROUNDTRIP
-    # Kucultulmus boyutta $ hedefleri orantili kuculur; oran korunur.
-    tp_usd = TP_USD * size_scale
+    # Kucultulmus boyutta stop $ hedefi orantili kuculur.
+    tp_usd = TP_USD * size_scale if TP_ENABLED else None
     sl_usd = SL_USD * size_scale
-    tp_pct = (tp_usd + fee) / notional
     sl_pct = max(sl_usd - fee, 0.01) / notional
     if direction == "LONG":
         sl = entry * (1 - sl_pct)
-        tp = entry * (1 + tp_pct)
     else:
         sl = entry * (1 + sl_pct)
-        tp = entry * (1 - tp_pct)
+    if TP_ENABLED:
+        tp_pct = (tp_usd + fee) / notional
+        tp = entry * (1 + tp_pct) if direction == "LONG" else entry * (1 - tp_pct)
+    else:
+        tp = None
     qty = notional / entry
     pos = {
         "symbol": symbol,
@@ -1477,19 +1487,20 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         "margin": round(margin, 2),
         "leverage": LEVERAGE,
         "stop_loss": round(sl, 8),
-        "take_profit": round(tp, 8),
+        "take_profit": round(tp, 8) if tp is not None else None,
         "opened_at": now_iso(),
         "opened_at_ms": int(time.time() * 1000),
         "current_price": round(entry, 8),
         "unrealized_pnl": 0.0,
         "unrealized_pnl_pct": 0.0,
-        "tp_usd": round(tp_usd, 2),
+        "tp_usd": round(tp_usd, 2) if tp_usd is not None else None,
         "sl_usd": round(sl_usd, 2),
         "size_scale": round(size_scale, 4),
     }
     state["open_positions"].append(pos)
     log(f"  ACILDI {symbol} {direction} giris={entry} qty={qty:.4f} "
-        f"notional=${notional:,.0f} marjin=${margin:,.0f} SL={sl:.4g} TP={tp:.4g}")
+        f"notional=${notional:,.0f} marjin=${margin:,.0f} SL={sl:.4g} "
+        f"TP={'YOK' if tp is None else format(tp, '.4g')}")
     return pos
 
 
@@ -1548,8 +1559,10 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
 
 
 def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
-    """Acik pozisyonlari SL/TP ve max sure (24 saat) ile kontrol et.
-    (Trend/sinyal donusu kapanisi kaldirildi; cikis +$50/-$20/24 saat.)
+    """Acik pozisyonlari SL ve max sure (24 saat) ile kontrol et.
+    (Kar hedefi yok: Patron karari 2026-12-16; cikis -$20/24 saat.
+    TP_ENABLED=False iken eski pozisyonlardaki take_profit degeri
+    korunur ama asla tetiklemez.)
     Kontrol edilen pozisyon sayisi + kapanis nedenleri state['close_manager']
     alanina yazilir; paneldeki close_position modulu bu gercek veriden
     beslenir (sahte oy yok)."""
@@ -1589,17 +1602,18 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             - pos["notional"] * FEE_RATE_ROUNDTRIP, 2)
         pos["unrealized_pnl_pct"] = round(pos["unrealized_pnl"] / pos["margin"] * 100, 2) if pos["margin"] else 0.0
 
-        # SL / TP — 1m mumlar kronolojik islenir; ilk dokunulan seviye
-        # gecerli olur. Ayni mumda ikisi de dokunulmussa muhafazakar
-        # SL onceligi uygulanir ve loglanir.
+        # SL (ve TP aciksa TP) — 1m mumlar kronolojik islenir; ilk
+        # dokunulan seviye gecerli olur. Ayni mumda ikisi de
+        # dokunulmussa muhafazakar SL onceligi uygulanir ve loglanir.
+        # TP_ENABLED=False ise TP hic kontrol edilmez.
         _hit = None
         for _c in info.get("candles") or []:
             if pos["direction"] == "LONG":
                 _sl = _c["low"] <= pos["stop_loss"]
-                _tp = _c["high"] >= pos["take_profit"]
+                _tp = TP_ENABLED and _c["high"] >= pos["take_profit"]
             else:
                 _sl = _c["high"] >= pos["stop_loss"]
-                _tp = _c["low"] <= pos["take_profit"]
+                _tp = TP_ENABLED and _c["low"] <= pos["take_profit"]
             if _sl and _tp:
                 log(f"  {pos.get('symbol')}: ayni 1m mumda TP+SL dokunusu; "
                     f"muhafazakar SL onceligi.")
@@ -1616,12 +1630,12 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             if pos["direction"] == "LONG":
                 if low <= pos["stop_loss"]:
                     _hit = "STOP-LOSS"
-                elif high >= pos["take_profit"]:
+                elif TP_ENABLED and high >= pos["take_profit"]:
                     _hit = "TAKE-PROFIT"
             else:
                 if high >= pos["stop_loss"]:
                     _hit = "STOP-LOSS"
-                elif low <= pos["take_profit"]:
+                elif TP_ENABLED and low <= pos["take_profit"]:
                     _hit = "TAKE-PROFIT"
         if _hit == "STOP-LOSS":
             _close(pos, pos["stop_loss"], "STOP-LOSS")
@@ -1629,7 +1643,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         if _hit == "TAKE-PROFIT":
             _close(pos, pos["take_profit"], "TAKE-PROFIT")
             continue
-        # Patron tasarimi: cikis sadece +$50 / -$20 / 24 saat.
+        # Patron karari 2026-12-16: cikis sadece -$20 / 24 saat.
         # (4H trend donusu cikisi kaldirildi.)
         # Max tutma suresi
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
@@ -1707,7 +1721,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
     """Acik pozisyonlarin anlik fiyatini + 1m high/low araligini cek.
 
     Evren taramasindan bagimsizdir: evren cekimi basarisiz olsa bile
-    SL/TP/24 saat kontrolu bu fiyatlarla yapilir. Fiyati alinamayan
+    SL/24 saat kontrolu bu fiyatlarla yapilir. Fiyati alinamayan
     pozisyon price_by_inst'a girmez; manage_open_positions sayacla
     kaydeder (price_missing)."""
     price_by_inst: dict[str, dict] = {}
@@ -1724,7 +1738,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
         try:
             if ticker is None:
                 raise RuntimeError("ticker 3 denemede de alinamadi")
-            # SL/TP dokunusu icin 1m mum araligi pozisyon yasina gore
+            # SL dokunusu icin 1m mum araligi pozisyon yasina gore
             # olceklenir: sadece son 20 dk bakilirsa cron gecikmesinde
             # (GitHub cron'u 10-20 dk gecikebiliyor) aradaki dokunuslar
             # kaciyordu. Limit = pozisyon yasi + 30 dk tampon, en az 20,
@@ -1736,7 +1750,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
             age_min = max(0.0, (time.time() * 1000 - opened_ms) / 60_000)
             candle_limit = min(300, max(20, int(age_min) + 30))
             candles = fetch_candles(inst_id, limit=candle_limit, bar="1m")
-            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL/TP'ye kat.
+            # Yalnizca pozisyon acildiktan sonra baslayan 1m mumlari SL kontrolune kat.
             # Mumun bir kismi pozisyon oncesine aitse eski high/low ile yanlis kapanma olmasin.
             post_entry = [c for c in candles if c["ts"] >= opened_ms]
             # Acilis dakikasindaki mum: mum acilis oncesi fiyatlari da
@@ -1764,7 +1778,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
 def manage_positions_only(state: dict) -> None:
     """Evren cekilemediginde: sadece acik pozisyonlari yonet.
 
-    Yeni giris acilmaz, tarama yapilmaz; SL/TP/24 saat kontrolu,
+    Yeni giris acilmaz, tarama yapilmaz; SL/24 saat kontrolu,
     istatistik ve equity gecmisi guncellenir. State kaydini cagiran
     yapar."""
     check_daily_reset(state)
@@ -1806,7 +1820,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     price_by_inst = fetch_open_position_prices(state)
     open_ids = list(dict.fromkeys(p["instId"] for p in state["open_positions"]))
 
-    # 1b) Pozisyon yonetimi taramadan ONCE: SL/TP kontrolu, fiyatlar
+    # 1b) Pozisyon yonetimi taramadan ONCE: SL kontrolu, fiyatlar
     # cekildikten dakikalar sonra bayat veriyle yapilmasin.
     manage_open_positions(state, price_by_inst)
 
@@ -1904,7 +1918,7 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
     # --- Ek modul verileri: sadece bu tur taranan coinler, PARALEL ---
     # Seri cekim tam taramayi 15 dakikanin ustune cikariyordu;
     # 8 paralel isciyle ayni veri saniyeler icinde cekilir.
-    # Sinyal / SL / TP / pozisyon mantigina dokunulmaz; hata veren
+    # Sinyal / SL / pozisyon mantigina dokunulmaz; hata veren
     # alan None kalir (ilgili modul BEKLIYOR gorunur).
     if scanned:
         # Ek veriler (rubik vb.) tum evrene cekilirse 429 + sure patlar;
@@ -2122,7 +2136,7 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         universe_ok = False
         # Evren yok diye acik pozisyonlar yonetimsiz kalmasin:
-        # fiyatlari cekip SL/TP/24 saat kontrolu yap, state'i kaydet.
+        # fiyatlari cekip SL/24 saat kontrolu yap, state'i kaydet.
         log(f"Evren cekilemedi: {e} — pozisyon yonetimi yine de yapiliyor.")
         coins = []
         try:
