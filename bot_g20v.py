@@ -93,9 +93,7 @@ TIMEOUT = 10
 
 # --- Sabitler ---------------------------------------------------------
 START_BALANCE = 10_000.0
-RISK_PER_TRADE = 0.002         # sabit $20 risk / $10.000 bakiye = %0,2 (Patron tasarimi)
-MAX_LEVERAGE = 10
-LEVERAGE = 10
+LEVERAGE = 10                  # kullanilan kaldirac (marjin = notional / LEVERAGE)
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 30  # Patron karari 2026-12-14: 20'den 30'a cikarildi
 MAX_HOLD_MINUTES = 1440        # Patron karari 2026-12-14: 20 dk cok azdi, max tutma 24 saat
@@ -379,6 +377,15 @@ def fetch_universe() -> list[dict]:
     for c in coins:
         if c["instId"] in NON_CRYPTO_BLOCKLIST:
             c["liquid"] = False
+    if UNIVERSE_TOP_N > 0:
+        # Hacim siralamasinda ilk UNIVERSE_TOP_N likit coin isleme uygun;
+        # geri kalani izleme listesine duser. 0 = sinir yok (Patron).
+        _kept = 0
+        for c in coins:  # coins hacme gore sirali
+            if c["liquid"]:
+                _kept += 1
+                if _kept > UNIVERSE_TOP_N:
+                    c["liquid"] = False
     return coins
 
 
@@ -617,7 +624,8 @@ def adx_series(highs: list[float], lows: list[float], closes: list[float],
 
 
 def fetch_daily_gates() -> dict:
-    """BTC 1D kapilari: ADX(14) ve ATR(14) + onceki 20 gunun ATR ortancasi.
+    """BTC 1D kapilari: ADX(14) ve ATR(14) + onceki VOL_GATE_MEDIAN_DAYS
+    gunun ATR ortancasi.
     Son tamamlanmis gunluk mumdan hesaplanir (ileriye bakma yok).
     Doner: {adx, atr, atr_median, adx_open, vol_open, open, updated_at}.
     Veri eksik/tanimsizsa kapilar KAPALI sayilir (Patron karari 2026-12-14:
@@ -640,8 +648,9 @@ def fetch_daily_gates() -> dict:
     atr = atr_series(highs, lows, closes)
     adx_v = adx[-1]
     atr_v = atr[-1]
-    prev = [a for a in atr[-21:-1] if a is not None]
-    median_v = statistics.median(prev) if len(prev) >= 20 else None
+    prev = [a for a in atr[-(VOL_GATE_MEDIAN_DAYS + 1):-1] if a is not None]
+    median_v = (statistics.median(prev)
+                if len(prev) >= VOL_GATE_MEDIAN_DAYS else None)
     adx_open = False if adx_v is None else adx_v >= GATE_ADX_MIN
     vol_open = False if (atr_v is None or median_v is None) else atr_v > median_v * VOL_GATE_FACTOR
     return {
@@ -1127,9 +1136,9 @@ def default_state() -> dict:
         },
         "risk": {
             "start_balance": START_BALANCE,
-            "risk_per_trade_pct": RISK_PER_TRADE * 100,
+            "risk_per_trade_pct": SL_USD / START_BALANCE * 100,  # $20 / $10.000 = %0,2
             "risk_per_trade_usd": SL_USD,
-            "max_leverage": MAX_LEVERAGE,
+            "max_leverage": LEVERAGE,
             "leverage": LEVERAGE,
             "stop_loss": "-$20 net (sabit dolar)",
             "take_profit": "yok (Patron karari 2026-12-16)",
@@ -1615,13 +1624,17 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
         # dokunulmussa muhafazakar SL onceligi uygulanir ve loglanir.
         # TP_ENABLED=False ise TP hic kontrol edilmez.
         _hit = None
+        # TP yeniden acilirsa bile take_profit=None olan (TP'siz
+        # donemde acilmis) pozisyonlar TypeError vermesin.
+        _tp_price = pos.get("take_profit")
+        _tp_on = TP_ENABLED and _tp_price is not None
         for _c in info.get("candles") or []:
             if pos["direction"] == "LONG":
                 _sl = _c["low"] <= pos["stop_loss"]
-                _tp = TP_ENABLED and _c["high"] >= pos["take_profit"]
+                _tp = _tp_on and _c["high"] >= _tp_price
             else:
                 _sl = _c["high"] >= pos["stop_loss"]
-                _tp = TP_ENABLED and _c["low"] <= pos["take_profit"]
+                _tp = _tp_on and _c["low"] <= _tp_price
             if _sl and _tp:
                 log(f"  {pos.get('symbol')}: ayni 1m mumda TP+SL dokunusu; "
                     f"muhafazakar SL onceligi.")
@@ -1638,18 +1651,18 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             if pos["direction"] == "LONG":
                 if low <= pos["stop_loss"]:
                     _hit = "STOP-LOSS"
-                elif TP_ENABLED and high >= pos["take_profit"]:
+                elif _tp_on and high >= _tp_price:
                     _hit = "TAKE-PROFIT"
             else:
                 if high >= pos["stop_loss"]:
                     _hit = "STOP-LOSS"
-                elif TP_ENABLED and low <= pos["take_profit"]:
+                elif _tp_on and low <= _tp_price:
                     _hit = "TAKE-PROFIT"
         if _hit == "STOP-LOSS":
             _close(pos, pos["stop_loss"], "STOP-LOSS")
             continue
         if _hit == "TAKE-PROFIT":
-            _close(pos, pos["take_profit"], "TAKE-PROFIT")
+            _close(pos, _tp_price, "TAKE-PROFIT")
             continue
         # Patron karari 2026-12-16: cikis sadece -$20 / 24 saat.
         # (4H trend donusu cikisi kaldirildi.)
@@ -1684,7 +1697,10 @@ def refresh_universe(state: dict) -> list[dict]:
     u["last_refresh"] = now_iso()
     n_batches = math.ceil(len(tradable) / max(BATCH_SIZE, 1)) if tradable else 0
     u["total_batches"] = n_batches
-    if n_batches:
+    # full_sweep_minutes_est run_cycle'da olculen gercek tarama
+    # suresidir; burada kaba tahminle ezilmez. Henuz olcum yoksa
+    # (ilk tur) grup sayisina dayali kaba tahmin yazilir.
+    if n_batches and not u.get("full_sweep_minutes_est"):
         u["full_sweep_minutes_est"] = round(n_batches * LOOP_INTERVAL / 60, 1)
     log(f"Evren yenilendi: {len(coins)} USDT-SWAP ({len(live)} live), "
         f"likit/isleme uygun: {len(tradable)} (butun kripto coinler), "
@@ -1720,6 +1736,9 @@ def build_market(state: dict, coins: list[dict]) -> list[dict]:
             "trend_1h": s.get("trend_1h"),
             "direction": s.get("direction", "-"),
             "signal": s.get("signal", "IZLEME" if not c["liquid"] else "HENÜZ_TARANMADI"),
+            "filtered": bool(s.get("filtered")),
+            "filter_reason": s.get("filter_reason"),
+            "stale": bool(s.get("stale") or s.get("taranamadi")),
             "scanned_at": s.get("scanned_at"),
         })
     return out
@@ -1840,9 +1859,11 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         if _last:
             _age_min = (datetime.now(timezone.utc)
                         - datetime.fromisoformat(_last.replace("Z", "+00:00"))).total_seconds() / 60
-        if (_age_min > 30 or gates.get("vol_gate_factor") != VOL_GATE_FACTOR
-                or gates.get("gates_enabled") != GATES_ENABLED
-                or (not gates.get("open") and gates.get("updated_at") is None)):
+        if ((_age_min > 30)
+                or (gates.get("vol_gate_factor") != VOL_GATE_FACTOR)
+                or (gates.get("gates_enabled") != GATES_ENABLED)
+                or ((not gates.get("open"))
+                    and (gates.get("updated_at") is None))):
             gates = fetch_daily_gates()
             state["gates"] = gates
             log(f"Kapilar: BTC 1D ADX={gates.get('adx')} ATR={gates.get('atr')} "
@@ -1908,12 +1929,9 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
                     _mark_unscanned(state, coin["symbol"], open_ids,
                                     "analiz verisi yok")
                     continue
-                # DUZELTME: Acik pozisyonu olan coinlerin 1m high/low verisini
-                # 1H tarama mumuyla EZME! Sadece acik pozisyonu olmayanlara yaz.
-                if coin["instId"] not in open_ids:
-                    last = candles[-1]
-                    price_by_inst[coin["instId"]] = {
-                        "last": last["close"], "high": last["high"], "low": last["low"]}
+                # Not: tarama fiyatlari price_by_inst'a yazilmaz; pozisyon
+                # yonetimi taramadan once fetch_open_position_prices ile
+                # yapilir, bu veri kullanilmiyordu (olu kod kaldirildi).
                 state["signals"][coin["symbol"]] = {
                     **info,
                     "instId": coin["instId"],
