@@ -883,7 +883,7 @@ function renderEdgeDecision(d){
    <div class="drow"><span class="dl">SHORT</span><b class="red">${shorts} · %${(shorts/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${shorts/tot*100}%;background:var(--red)"></i></div>
    <div class="drow"><span class="dl">BEKLE</span><b>${waits} · %${(waits/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${waits/tot*100}%;background:var(--muted)"></i></div>
    <div class="drow"><span class="dl">FİLTRELENEN</span><b>${filtered} · %${(filtered/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${filtered/tot*100}%;background:var(--gold)"></i></div>
-   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin (filtrelenenler hariç). İşlem kararı G20V kurallarıyla verilir: 1H 50 mum kırılımı, 4H trend onayı, LONG ADX≥35 / SHORT ADX≥25, hacim≥1,5x ve BTC günlük kapıları. 44 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
+   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin (filtrelenenler hariç). İşlem kararı G20V kurallarıyla verilir: 1H 50 mum kırılımı, 4H trend onayı, LONG ADX≥35 / SHORT ADX≥17,5, hacim≥1,5x ve BTC günlük kapıları. 44 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
   const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||30);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);

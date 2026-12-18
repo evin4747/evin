@@ -11,8 +11,9 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   en düşüğünü kırarsa SHORT.
 - 4H trend onayı: 4H EMA9/EMA21 yönü sinyal yönüyle aynı olmalı.
 - Hacim onayı: kırılım mumu hacmi >= son 20 mumun ortalama hacminin 1,5 katı.
-- 4H ADX(14): LONG >= 35, SHORT >= 25 olmalı
-  (2026-12-18 testi: LONG ADX35, 4/4 pencerede bazdan iyi).
+- 4H ADX(14): LONG >= 35, SHORT >= 17,5 olmalı
+  (2026-12-18 testleri: LONG ADX35 ve SHORT ADX17,5, ikisi de
+  4/4 pencerede bazdan iyi; SHORT komsular 15/20 de bazdan iyi).
 - Günlük kapılar (BTC 1D, son tamamlanmış günden — ileriye bakma yok):
   ADX(14) >= 20 VE ATR(14) > önceki 20 günün ATR ortancası x 0,9
   (VOL_GATE_FACTOR; 2026-12-15 kapı yumuşatma testiyle Patron kararı).
@@ -109,7 +110,7 @@ BREAKOUT_N = 50                # kırılım penceresi (mum) — 2026-12-18 testi
 ATR_N = 14
 ATR_MULT = 1.5                 # stop mesafesi = ATR x 1,5
 ADX_MIN_LONG = 35.0            # 4H ADX(14) LONG >= 35 (2026-12-18 testi)
-ADX_MIN_SHORT = 25.0           # 4H ADX(14) SHORT >= 25 (degismedi)
+ADX_MIN_SHORT = 17.5           # 4H ADX(14) SHORT >= 17,5 (2026-12-18 komsu testi)
 VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 60               # sinyal icin en az mum sayisi (50 mum kirilim + tampon)
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
@@ -1052,7 +1053,7 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
                    if (atr_v and atr_mean20) else None)
     sl_dist = atr_v * ATR_MULT if atr_v else 0.0
 
-    # Yon bazli 4H ADX esigi: LONG >= 35, SHORT >= 25 (2026-12-18)
+    # Yon bazli 4H ADX esigi: LONG >= 35, SHORT >= 17,5 (2026-12-18)
     adx_min = ADX_MIN_LONG if breakout == "LONG" else ADX_MIN_SHORT
     signal = "BEKLE"
     reason = ""
@@ -1063,7 +1064,7 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     elif breakout == "SHORT" and trend_4h != "ASAGI":
         reason = "asagi kirlim ama 4H trend YUKARI"
     elif adx_v is None or adx_v < adx_min:
-        reason = f"4H ADX dusuk ({adx_v if adx_v is not None else 'tanimsiz'} < {adx_min:.0f}, {breakout})"
+        reason = f"4H ADX dusuk ({adx_v if adx_v is not None else 'tanimsiz'} < {adx_min:g}, {breakout})"
     elif vol_ratio < VOL_MULT:
         reason = f"hacim onayi yok (x{vol_ratio:.2f} < {VOL_MULT}x)"
     elif sl_dist <= 0:
@@ -1123,7 +1124,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=25 sinyali; kar hedefi yok (Patron karari 2026-12-16), cikis -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; kar hedefi yok (Patron karari 2026-12-16), cikis -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
