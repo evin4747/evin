@@ -887,9 +887,15 @@ function renderEdgeDecision(d){
   const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||30);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);
+  const early=Object.entries(d.signals||{})
+    .filter(([sym,v])=>sym!=='BTC'&&!v.stale&&!v.taranamadi&&v.early_direction)
+    .sort((a,b)=>(b[1].early_score||0)-(a[1].early_score||0)).slice(0,5);
+  const earlyHtml='<div class=\"muted\" style=\"margin-top:10px\"><b>ERKEN ADAYLAR · İŞLEM AÇMAZ</b></div>'+
+    (early.length?early.map(([sym,v])=>`<div class=\"drow\"><span><b>${esc(sym)}</b> <span class=\"${v.early_direction==='LONG'?'green':'red'}\">${esc(v.early_direction)}</span></span><span><b>${Number(v.early_score||0)}/95</b></span></div><div class=\"muted\">${esc(v.early_reason||'')}</div>`).join(''):'<div class=\"muted\">Şu anda erken aday yok.</div>');
   $('decisionBox').innerHTML=
     w('TAKE LIQUIDITY',take,'#079b70','Aktif sinyal oranı — işlem açılabilir coin payı')+
     w('WAIT FOR EDGE',wait,'#bd8b21','BEKLE oranı — kenar oluşmasını bekleyen coin payı')+
+    earlyHtml+
     w('EXIT / HEDGE',exit,'#df4560','Açık pozisyon doluluğu — max pozisyon payı')+
     `<div class="muted" style="margin-top:8px">SON KARARLAR</div>`+
     (trades.length?trades.map(t=>`<div class="drow"><span><b>${esc(t.symbol)}</b> ${esc(t.direction||'')}</span><span class="${(+t.pnl||0)>=0?'green':'red'}">$${Number(t.pnl||0).toFixed(2)} · ${esc(t.reason||'')}</span></div>`).join(''):'<div class="muted">Henüz kapanan işlem yok.</div>')+

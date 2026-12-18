@@ -975,7 +975,8 @@ def supertrend_last(highs: list[float], lows: list[float], closes: list[float],
     return round(st[-1], 8) if st[-1] is not None else None
 
 
-def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
+def analyse(candles: list[dict], candles_4h: list[dict],
+            candles_15m: list[dict] | None = None) -> dict | None:
     """G20V sinyal analizi (backtest9.py simulate() ile ayni mantik).
     1H kapanis kirilimi + 4H trend + hacim + 4H ADX.
     Kapanmamis son mum kullanilmaz. Yeterli mum yoksa None.
@@ -1074,6 +1075,54 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
         reason = (f"{breakout} kirlim {last:.4g} > {hi:.4g} / < {lo:.4g}, "
                   f"4H trend {trend_4h}, ADX {adx_v:.1f}, hacim x{vol_ratio:.2f}, "
                   f"ATR x{ATR_MULT} stop")
+    early_score = 0
+    early_direction = None
+    early_reason_parts = []
+    try:
+        # Erken aday katmani: 15m kapanmis mumlardan hesaplanir.
+        # Yalnizca izleme/puanlama icindir; mevcut G20V giris kurallarini degistirmez.
+        if candles_15m:
+            c15 = [c for c in candles_15m if c.get("confirm", True)]
+            if len(c15) >= 25:
+                c15_close = [c["close"] for c in c15]
+                c15_vol = [c["vol"] for c in c15]
+                e9_15 = ema(c15_close, 9)[-1]
+                e21_15 = ema(c15_close, 21)[-1]
+                m15 = ((c15_close[-1] - c15_close[-2]) / c15_close[-2] * 100
+                       if c15_close[-2] else 0.0)
+                avg15 = sum(c15_vol[-21:-1]) / 20 if len(c15_vol) >= 21 else 0.0
+                vr15 = c15_vol[-1] / avg15 if avg15 > 0 else 0.0
+                # Erken aday, 1H kirilim seviyesine 0.5 ATR icinde yaklasmali.
+                long_gap = (hi - last) / atr_v if atr_v and atr_v > 0 else 999.0
+                short_gap = (last - lo) / atr_v if atr_v and atr_v > 0 else 999.0
+                if trend_4h == "YUKARI" and e9_15 > e21_15 and m15 > 0 and long_gap >= -0.15 and long_gap <= 0.50:
+                    early_direction = "LONG"
+                    early_score += 25
+                    early_reason_parts.append("4H/15m trend uyumlu")
+                    early_score += 20 if long_gap <= 0.20 else 12
+                    early_reason_parts.append(f"1H kirilima {long_gap:.2f} ATR")
+                    early_score += 15 if m15 >= 0.25 else 8
+                    early_reason_parts.append(f"15m momentum %{m15:.2f}")
+                    early_score += 15 if vr15 >= 1.5 else (8 if vr15 >= 1.1 else 0)
+                    early_reason_parts.append(f"15m hacim x{vr15:.2f}")
+                elif trend_4h == "ASAGI" and e9_15 < e21_15 and m15 < 0 and short_gap >= -0.15 and short_gap <= 0.50:
+                    early_direction = "SHORT"
+                    early_score += 25
+                    early_reason_parts.append("4H/15m trend uyumlu")
+                    early_score += 20 if short_gap <= 0.20 else 12
+                    early_reason_parts.append(f"1H kirilima {short_gap:.2f} ATR")
+                    early_score += 15 if m15 <= -0.25 else 8
+                    early_reason_parts.append(f"15m momentum %{m15:.2f}")
+                    early_score += 15 if vr15 >= 1.5 else (8 if vr15 >= 1.1 else 0)
+                    early_reason_parts.append(f"15m hacim x{vr15:.2f}")
+                if early_direction:
+                    early_score += 10 if (adx_v is not None and adx_v >= 20) else 0
+                    early_score += 10 if (vol_ratio >= 1.0) else 0
+                    early_score = min(95, early_score)
+    except Exception:  # noqa: BLE001 - erken katman hatasi sinyali dusurmez
+        early_score = 0
+        early_direction = None
+        early_reason_parts = []
     direction = "YUKARI" if trend_4h == "YUKARI" else "ASAGI"
     return {
         "price": last,
@@ -1108,6 +1157,10 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
         "atr": round(atr_v, 6) if atr_v else None,
         "sl_dist": round(sl_dist, 8) if sl_dist else None,
         "volume_ratio": round(vol_ratio, 4),
+        "early_direction": early_direction if early_direction and early_score >= 55 else None,
+        "early_score": int(early_score),
+        "early_score_max": 95,
+        "early_reason": "; ".join(early_reason_parts) if early_reason_parts else "Erken aday kosullari olusmadi",
         "direction": direction,
         "signal": signal,
         "reason": reason,
@@ -2067,7 +2120,11 @@ def run_cycle(state: dict, coins: list[dict], scan_batches: int = 1) -> list[dic
         def _scan_coin(coin: dict):
             candles = fetch_candles(coin["instId"], bar=BAR)
             candles_4h = fetch_candles(coin["instId"], bar=BAR_4H)
-            info = analyse(candles, candles_4h)
+            try:
+                candles_15m = fetch_candles(coin["instId"], bar="15m", limit=60)
+            except Exception:  # noqa: BLE001 - 15m hatasi coini taranamadi yapmaz
+                candles_15m = []
+            info = analyse(candles, candles_4h, candles_15m)
             return coin, candles, info
 
         # Tum evren paralel taranir (12 isci; candles throttle OKX
