@@ -7,7 +7,7 @@
   DOKUNMAZ — ileri test, canli sistemden ayri kosar).
 
 Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
-- 1H kırılım: kapanış, önceki 20 mumun en yükseğini kırarsa LONG,
+- 1H kırılım: kapanış, önceki 50 mumun en yükseğini kırarsa LONG,
   en düşüğünü kırarsa SHORT.
 - 4H trend onayı: 4H EMA9/EMA21 yönü sinyal yönüyle aynı olmalı.
 - Hacim onayı: kırılım mumu hacmi >= son 20 mumun ortalama hacminin 1,5 katı.
@@ -104,12 +104,12 @@ BAR_4H = "4H"                  # trend + ADX zaman dilimi
 CANDLE_LIMIT = 100
 
 # --- G20V strateji sabitleri (backtest9.py ile ayni) ---
-BREAKOUT_N = 20                # kırılım penceresi (mum)
+BREAKOUT_N = 50                # kırılım penceresi (mum) — 2026-12-18 testi: 20 yerine 50, 4/4 pencerede bazdan iyi
 ATR_N = 14
 ATR_MULT = 1.5                 # stop mesafesi = ATR x 1,5
 ADX_MIN = 25.0                 # 4H ADX(14) >= 25
 VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
-WARMUP_BARS = 40               # sinyal icin en az mum sayisi
+WARMUP_BARS = 60               # sinyal icin en az mum sayisi (50 mum kirilim + tampon)
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
 GATES_ENABLED = True           # Patron karari 2026-12-16: kapilar geri acildi (0,9 esik)
@@ -1018,11 +1018,11 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     donchian_v = donchian_position(highs, lows, closes)
     supertrend_v = supertrend_last(highs, lows, closes)
 
-    # Kirilim: onceki 20 mumun en yuksegi / en dusugu
+    # Kirilim: onceki BREAKOUT_N (50) mumun en yuksegi / en dusugu
     hi = max(highs[-BREAKOUT_N - 1:-1])
     lo = min(lows[-BREAKOUT_N - 1:-1])
     breakout = "LONG" if last > hi else ("SHORT" if last < lo else "BEKLE")
-    # Destek/direnç konumu: son 20 mum araligindaki yer (0-1)
+    # Destek/direnc konumu: kirilim araligindaki yer (0-1)
     sr_pos_v = round((last - lo) / (hi - lo), 4) if hi > lo else 0.5
 
     # 4H trend + ADX (son kapanmis 4H mumu)
@@ -1053,7 +1053,7 @@ def analyse(candles: list[dict], candles_4h: list[dict]) -> dict | None:
     signal = "BEKLE"
     reason = ""
     if breakout == "BEKLE":
-        reason = f"kirlim yok (son kapanis {last:.4g}, 20 mum araligi {lo:.4g}-{hi:.4g})"
+        reason = f"kirlim yok (son kapanis {last:.4g}, {BREAKOUT_N} mum araligi {lo:.4g}-{hi:.4g})"
     elif breakout == "LONG" and trend_4h != "YUKARI":
         reason = "yukari kirlim ama 4H trend ASAGI"
     elif breakout == "SHORT" and trend_4h != "ASAGI":
@@ -1119,7 +1119,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (20 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; kar hedefi yok (Patron karari 2026-12-16), cikis -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX>=25 sinyali; kar hedefi yok (Patron karari 2026-12-16), cikis -$20 zarar (net, komisyon dahil) veya 24 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
