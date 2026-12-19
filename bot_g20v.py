@@ -214,6 +214,23 @@ NON_CRYPTO_BLOCKLIST = frozenset({
     "ZM-USDT-SWAP",
 })
 
+# STABLECOIN_BLOCKLIST (2026-12-19 denetim): sabit/peg'li coinlerde
+# kirlim sinyali anlamsizdir; ATR cok kucuk oldugu icin pozisyon
+# boyutu sisirilir (USDC LONG: $17.210 notional, stop mesafesi
+# %0,016) ve gurultu stopu neredeyse kacinilmazdir. 2026-12-18'de
+# USDC'de gercekten pozisyon acildi. Bu coinler izleme listesine
+# duser, yeni giris alamaz; acik pozisyon yonetimi degismez.
+STABLECOIN_BLOCKLIST = frozenset({
+    "USDC-USDT-SWAP", "DAI-USDT-SWAP", "FDUSD-USDT-SWAP",
+    "TUSD-USDT-SWAP", "USDD-USDT-SWAP", "PYUSD-USDT-SWAP",
+    "USDE-USDT-SWAP", "USD1-USDT-SWAP", "BUSD-USDT-SWAP",
+    "GUSD-USDT-SWAP", "FRAX-USDT-SWAP", "LUSD-USDT-SWAP",
+    "SUSD-USDT-SWAP", "EURC-USDT-SWAP", "EURT-USDT-SWAP",
+    "XAUT-USDT-SWAP", "PAXG-USDT-SWAP", "USDG-USDT-SWAP",
+    "RLUSD-USDT-SWAP", "USDS-USDT-SWAP", "GHO-USDT-SWAP",
+    "CRVUSD-USDT-SWAP", "USTC-USDT-SWAP", "SUSDE-USDT-SWAP",
+})
+
 
 # Sinyal filtreleri — sadece YENI pozisyon acarken uygulanir.
 # Acik pozisyon yonetimi (SL / max sure) degismez; sinyal/trend
@@ -409,7 +426,8 @@ def fetch_universe() -> list[dict]:
     # (hacim siniri yok; 7 gunden yeni listeleme haric). Kripto-disi
     # urunler OKX siniflandirmasi + bloklist ile disarida kalir.
     for c in coins:
-        if c["instId"] in NON_CRYPTO_BLOCKLIST:
+        if (c["instId"] in NON_CRYPTO_BLOCKLIST
+                or c["instId"] in STABLECOIN_BLOCKLIST):
             c["liquid"] = False
     if UNIVERSE_TOP_N > 0:
         # Hacim siralamasinda ilk UNIVERSE_TOP_N likit coin isleme uygun;
