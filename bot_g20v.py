@@ -31,7 +31,7 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   -$20 net zarar veya 24 saat dolunca kapanis. Boyutlandirma
   1,5 ATR = $20 olacak sekilde aynen kalir.
 - Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
-- Risk: islem basina sabit $20, kaldirac 10x, max 30 acik pozisyon,
+- Risk: islem basina sabit $20, kaldirac 3x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
@@ -95,7 +95,7 @@ TIMEOUT = 10
 
 # --- Sabitler ---------------------------------------------------------
 START_BALANCE = 10_000.0
-LEVERAGE = 10                  # kullanilan kaldirac (marjin = notional / LEVERAGE)
+LEVERAGE = 3                   # 2026-12-20 testi: ayni notional, 3x (marjin = notional / LEVERAGE)
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 30  # Patron karari 2026-12-14: 20'den 30'a cikarildi
 MAX_HOLD_MINUTES = 3600        # Patron karari 2026-12-19: stopsuz 60 saat paper denemesi
@@ -135,7 +135,7 @@ TP_ENABLED = False  # Patron karari 2026-12-16: +$50 kar hedefi kaldirildi
 TP_USD = 50.0       # yalnizca TP yeniden acilirsa kullanilacak referans
 SL_USD = 20.0  # yalnizca boyutlandirma referansi; stop YOK (2026-12-19)
 STOP_ENABLED = False  # -$20 stop kaldirildi, stopsuz 60sa denemesi
-LIQ_PCT = 0.095  # 10x izole marj: ~%9,5 ters harekette likidasyon
+LIQ_PCT = 0.328  # 3x izole marj: ~%32,8 ters harekette likidasyon (2026-12-20 testi)
 FUNDING_RATE_8H = 0.0001  # 8 saatte bir %0,01 aleyhe (muhafazakar model)
 FUNDING_INTERVAL_MIN = 480
 ATR_RISK_USD = 20.0  # A boyutlandirma: 1.5 ATR hareket = $20 (stop)
@@ -1199,7 +1199,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; kar hedefi yok (Patron karari 2026-12-16), STOP YOK (Patron karari 2026-12-19 stopsuz 60sa denemesi), cikis likidasyon (~%9,5 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; kar hedefi yok (Patron karari 2026-12-16), STOP YOK (Patron karari 2026-12-19 stopsuz 60sa denemesi), cikis likidasyon (~%32,8 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1402,6 +1402,19 @@ def load_state(path: Path) -> dict:
             # Ic alan tipleri: bozuk tip her turda cokme dongusu
             # yaratmasin; sayisal alanlar guvenli degere cekilir.
             for _p in st["open_positions"]:
+                # Kaldirac degisikligi (2026-12-20, 10x->3x): tasinan
+                # pozisyonun marjini ve likidasyon fiyatini yeni
+                # kaldirac'a gore yeniden hesapla; yoksa eski %9,5
+                # seviyesi ve eski marjin state'te kalir.
+                if _finite(_p.get("notional")) and _finite(_p.get("entry")) \
+                        and _p.get("direction") in ("LONG", "SHORT"):
+                    _p["margin"] = round(_p["notional"] / LEVERAGE, 2)
+                    _p["leverage"] = LEVERAGE
+                    _liq = _p["entry"] * (1 - LIQ_PCT) \
+                        if _p["direction"] == "LONG" \
+                        else _p["entry"] * (1 + LIQ_PCT)
+                    _p["liquidation_price"] = _round_sig(_liq)
+                    _p["stop_loss"] = _p["liquidation_price"]
                 if not _finite(_p.get("unrealized_pnl")):
                     _p["unrealized_pnl"] = 0.0
                 if not _finite(_p.get("unrealized_pnl_pct")):
