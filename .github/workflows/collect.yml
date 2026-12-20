@@ -1,7 +1,9 @@
 name: EVIN Order Book Collector
+# KAPATILDI (2026-12-19): 13. tur testinde order book dengesizliginde
+# kenar bulunamadi; toplayici artik zamanlanmiyor. Dosya
+# (data/orderbook_snapshots.jsonl, ~31 MB) arsiv olarak repoda kaliyor,
+# buyumesi duruyor. Elle calistirmak icin workflow_dispatch acik.
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
