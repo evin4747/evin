@@ -31,9 +31,12 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   fiyat giristen lehte +5 ATR'ye (giris anindaki 1H ATR) dokunursa
   pozisyonun %50'si o seviyeden kapanir (kismi kar), kalan %50
   60 saat dolunca veya likidasyonda kapanir. Kismi kar bir kez olur.
-  Boyutlandirma 1,5 ATR = $20 olacak sekilde aynen kalir.
+  Boyutlandirma 1,5 ATR hareketi ~$20 olacak sekilde aynen kalir
+  (boyut referansi; kayip $20 ile sinirli degildir).
 - Max tutma 60 saat (Patron karari 2026-12-19 stopsuz60 denemesi).
-- Risk: islem basina sabit $20, kaldirac 3x, max 30 acik pozisyon,
+- Boyut referansi: 1,5 ATR hareketi ~$20 (bu STOP/RISK DEGILDIR;
+  stop yok, tek islem kaybi likidasyonda marja kadar buyuyebilir),
+  kaldirac 3x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
@@ -54,7 +57,7 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
 - BTC 5m trend, MTF 15m/1h, order book, funding, OI FILTRELERI YOK
   (backtestte yoktular; eklenirse backtest sonucu gecersiz olur).
   2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
-  filtre olarak KULLANILMIYOR — sadece 44 modulun gercek veriyle
+  filtre olarak KULLANILMIYOR — sadece 39 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
 - Stop YOK, tam kar hedefi yok; +5 ATR'de %50 kismi kar.
   Max tutma 60 saat.
@@ -129,11 +132,11 @@ STATE_FILENAME = "state_g20v.json"
 # Pozisyon limiti: max 30 acik pozisyon (Patron 2026-12-14), tur basina
 # en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
 # Boyutlandirma (backtest_patron1 sonrasi A tipi): notional, 1.5
-# ATR'lik hareket ~$20 edecek sekilde secilir (ATR_RISK_USD=20);
-# boylece -$20 stop ~1.5 ATR olur. B tipi (hedef 1.5 ATR, stop
-# 0.6 ATR) backtestte felaket cikti: dar stop gurultuye takiliyor,
-# ucretler hesabi eritiyor. Stop fiyati komisyon dahil NET -$20
-# verecek sekilde hesaplanir.
+# ATR'lik hareket ~$20 edecek sekilde secilir (ATR_RISK_USD=20).
+# DIKKAT (2026-12-24 duzeltme): $20 bir STOP/RISK siniri DEGILDIR,
+# sadece boyut referansidir. Stop olmadigi icin tek islem kaybi
+# likidasyonda marja kadar buyur (or. ATR %1 ise notional ~$1.250,
+# likidasyon kaybi ~$410; ATR %0,5 ise ~$770).
 TP_ENABLED = False  # tam kar hedefi yok; yerine kismi kar (asagida)
 TP_USD = 50.0       # yalnizca TP yeniden acilirsa kullanilacak referans
 PARTIAL_ATR = 5.0   # Patron karari 2026-12-24: +5 ATR lehte dokunusta
@@ -146,7 +149,7 @@ STOP_ENABLED = False  # -$20 stop kaldirildi, stopsuz 60sa denemesi
 LIQ_PCT = 0.328  # 3x izole marj: ~%32,8 ters harekette likidasyon (2026-12-20 testi)
 FUNDING_RATE_8H = 0.0001  # 8 saatte bir %0,01 aleyhe (muhafazakar model)
 FUNDING_INTERVAL_MIN = 480
-ATR_RISK_USD = 20.0  # A boyutlandirma: 1.5 ATR hareket = $20 (stop)
+ATR_RISK_USD = 20.0  # boyut referansi: 1.5 ATR hareket ~$20 (STOP/RISK DEGIL)
 MAX_ENTRIES_PER_RUN = 10
 STATE_VERSION = "v3-patron"
 
@@ -198,7 +201,7 @@ NON_CRYPTO_BLOCKLIST = frozenset({
     "CVX-USDT-SWAP", "CXMT-USDT-SWAP", "DELL-USDT-SWAP", "DKNG-USDT-SWAP",
     "EWJ-USDT-SWAP", "EWY-USDT-SWAP", "EWZ-USDT-SWAP", "F-USDT-SWAP",
     "GEV-USDT-SWAP", "GLW-USDT-SWAP", "GME-USDT-SWAP", "GOOGL-USDT-SWAP",
-    "GPRO-USDT-SWAP", "GPS-USDT-SWAP", "HIMS-USDT-SWAP", "HOOD-USDT-SWAP",
+    "GPRO-USDT-SWAP", "HIMS-USDT-SWAP", "HOOD-USDT-SWAP",
     "HPE-USDT-SWAP", "HYUNDAI-USDT-SWAP", "IBM-USDT-SWAP", "INTC-USDT-SWAP",
     "IONQ-USDT-SWAP", "IREN-USDT-SWAP", "ISRG-USDT-SWAP", "IWM-USDT-SWAP",
     "JNJ-USDT-SWAP", "JP225-USDT-SWAP", "KIOXIA-USDT-SWAP", "KLAC-USDT-SWAP",
@@ -207,7 +210,7 @@ NON_CRYPTO_BLOCKLIST = frozenset({
     "MRNA-USDT-SWAP", "MRVL-USDT-SWAP", "MSFT-USDT-SWAP", "MSTR-USDT-SWAP",
     "MU-USDT-SWAP", "NBIS-USDT-SWAP", "NET-USDT-SWAP", "NFLX-USDT-SWAP",
     "NG-USDT-SWAP", "NOK-USDT-SWAP", "NOW-USDT-SWAP", "NVDA-USDT-SWAP",
-    "NVDL-USDT-SWAP", "OKTA-USDT-SWAP", "OL-USDT-SWAP", "ON-USDT-SWAP",
+    "NVDL-USDT-SWAP", "OKTA-USDT-SWAP", "ON-USDT-SWAP",
     "OPENAI-USDT-SWAP", "ORCL-USDT-SWAP", "OSCR-USDT-SWAP", "OUST-USDT-SWAP",
     "PLTR-USDT-SWAP", "POPMART-USDT-SWAP", "PYPL-USDT-SWAP", "QCOM-USDT-SWAP",
     "QQQ-USDT-SWAP", "RDDT-USDT-SWAP", "RDW-USDT-SWAP", "RIOT-USDT-SWAP",
@@ -215,7 +218,7 @@ NON_CRYPTO_BLOCKLIST = frozenset({
     "SHEIN-USDT-SWAP", "SHOP-USDT-SWAP", "SKHY-USDT-SWAP", "SKHYNIX-USDT-SWAP",
     "SMCI-USDT-SWAP", "SMH-USDT-SWAP", "SNDK-USDT-SWAP", "SNOW-USDT-SWAP",
     "SOFTBANK-USDT-SWAP", "SONY-USDT-SWAP", "SOXL-USDT-SWAP", "SOXS-USDT-SWAP",
-    "SPX-USDT-SWAP", "SPY-USDT-SWAP", "SQQQ-USDT-SWAP", "TER-USDT-SWAP",
+    "SPY-USDT-SWAP", "SQQQ-USDT-SWAP", "TER-USDT-SWAP",
     "TMF-USDT-SWAP", "TQQQ-USDT-SWAP", "TSEM-USDT-SWAP", "TSLA-USDT-SWAP",
     "TSLL-USDT-SWAP", "TSM-USDT-SWAP", "TTMI-USDT-SWAP", "TTWO-USDT-SWAP",
     "TWLO-USDT-SWAP", "UNH-USDT-SWAP", "URNM-USDT-SWAP", "US100-USDT-SWAP",
@@ -572,14 +575,20 @@ def fetch_open_interest_with_change(inst_id: str) -> tuple[float | None, float |
             if attempt == 0:
                 time.sleep(0.5)
     if hist and len(hist) >= 2:
-        oi_now = float(hist[0][1])
-        oi_prev = float(hist[1][1])
-        oi_change = round((oi_now - oi_prev) / oi_prev * 100, 4) if oi_prev > 0 else None
-        return oi_now, oi_change
+        try:
+            oi_now = float(hist[0][1])
+            oi_prev = float(hist[1][1])
+            if not (math.isfinite(oi_now) and math.isfinite(oi_prev)):
+                raise ValueError("OI sonlu degil")
+            oi_change = round((oi_now - oi_prev) / oi_prev * 100, 4) if oi_prev > 0 else None
+            return oi_now, oi_change
+        except (TypeError, ValueError, IndexError):
+            pass  # bozuk OI: fallback'e dus, ek modul verisi kaybolmasin
 
     try:
         data = okx_get("/api/v5/public/open-interest", {"instId": inst_id})["data"][0]
-        return float(data.get("oiCcy") or data.get("oi")), None
+        oi_val = float(data.get("oiCcy") or data.get("oi"))
+        return (oi_val if math.isfinite(oi_val) else None), None
     except Exception:  # noqa: BLE001
         return None, None
 
@@ -625,15 +634,22 @@ def fetch_extra(inst_id: str) -> dict:
     orderbook, funding, open interest + degisimi, long/short orani,
     taker hacim dengesi). Her alt cagri kendi icinde guvenlidir;
     basarisiz olan alan None kalir."""
-    oi_now, oi_change = fetch_open_interest_with_change(inst_id)
+    def _safe(fn, fallback=None):
+        # Bir ek alan patlarsa digerleri kaybolmaz (2026-12-24).
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001
+            return fallback
+    oi_now, oi_change = _safe(lambda: fetch_open_interest_with_change(inst_id),
+                              (None, None))
     return {
-        "trend_15m": fetch_trend(inst_id, "15m"),
-        "ob_imbalance": fetch_orderbook_imbalance(inst_id),
-        "funding_rate": fetch_funding_rate(inst_id),
+        "trend_15m": _safe(lambda: fetch_trend(inst_id, "15m")),
+        "ob_imbalance": _safe(lambda: fetch_orderbook_imbalance(inst_id)),
+        "funding_rate": _safe(lambda: fetch_funding_rate(inst_id)),
         "oi": oi_now,
         "oi_change_pct": oi_change,
-        "long_short_ratio": fetch_long_short_ratio(inst_id),
-        "taker_imbalance": fetch_taker_imbalance(inst_id),
+        "long_short_ratio": _safe(lambda: fetch_long_short_ratio(inst_id)),
+        "taker_imbalance": _safe(lambda: fetch_taker_imbalance(inst_id)),
     }
 
 
@@ -1276,7 +1292,7 @@ def default_state() -> dict:
         },
         "risk": {
             "start_balance": START_BALANCE,
-            "risk_per_trade_pct": SL_USD / START_BALANCE * 100,  # $20 / $10.000 = %0,2
+            "risk_per_trade_pct": SL_USD / START_BALANCE * 100,  # boyut referansi $20 / $10.000 = %0,2 (risk siniri degil)
             "risk_per_trade_usd": SL_USD,
             "max_leverage": LEVERAGE,
             "leverage": LEVERAGE,
@@ -1728,9 +1744,9 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
     # equity'nin yarisini gecmesin.
     notional = min(notional, equity * LEVERAGE * 0.5)
-    # Komisyon tavani: fee >= SL_USD-1 olursa net stop -$20'yi asar;
-    # notional'i komisyon dahil -$20 sinirinda tut (giris atlanmaz,
-    # pozisyon kuculur; risk siniri korunur).
+    # Komisyon tavani: notional'i fee < SL_USD-1 olacak sekilde
+    # sinirlar (giris atlanmaz, pozisyon kuculur). Bu bir stop/risk
+    # siniri degildir; kayip likidasyonda marja kadar buyuyebilir.
     notional = min(notional, (SL_USD - 1.0) / FEE_RATE_ROUNDTRIP)
     margin = notional / LEVERAGE
     # toplam marjin kullanimi equity'yi gecmesin.
@@ -2230,6 +2246,30 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
                     for c in partial]
                    + [{"ts": c["ts"], "high": c["high"], "low": c["low"]}
                       for c in post_entry])
+            # Uzun kesinti boslugu (2026-12-24): pozisyon 270 dk'dan
+            # eskiyse 300x1m penceresi acilisa yetmez; daha eski
+            # likidasyon/kismi kar dokunuslari 15m mumlarla doldurulur
+            # (300x15m = 75 saat > 60 saat max tutma). Sadece 1m
+            # penceresinden once biten 15m mumlar eklenir (cakisma yok);
+            # acilisi iceren 15m mumda yalniz kapanis degerlendirilir
+            # (acilis oncesi high/low yanlis tetik yapmasin). 15m
+            # cekimi patlarsa 1m ile devam edilir, pozisyon kor kalmaz.
+            if age_min > 270:
+                try:
+                    first_1m_ts = min([c["ts"] for c in candles],
+                                      default=None)
+                    for c in fetch_candles(inst_id, limit=300, bar="15m"):
+                        if first_1m_ts is not None and c["ts"] + 900_000 > first_1m_ts:
+                            continue
+                        if c["ts"] >= opened_ms:
+                            seq.append({"ts": c["ts"], "high": c["high"],
+                                        "low": c["low"]})
+                        elif c["ts"] < opened_ms < c["ts"] + 900_000:
+                            seq.append({"ts": c["ts"], "high": c["close"],
+                                        "low": c["close"]})
+                except Exception as e:  # noqa: BLE001
+                    log(f"  {inst_id}: 15m bosluk doldurma alinamadi ({e}); "
+                        f"1m penceresiyle devam.")
             seq.sort(key=lambda c: c["ts"])
             high = max([ticker["last"]] + [c["high"] for c in seq])
             low = min([ticker["last"]] + [c["low"] for c in seq])
