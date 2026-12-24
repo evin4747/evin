@@ -27,10 +27,12 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
   0,5 ATR'den fazla saptıysa girme; giriş, sinyal mumu kapanışından
   en fazla 25 dakika içinde olmalı; aynı 1H mumundan ikinci giriş yok
   (pozisyon stop olsa bile).
-- Cikis (Patron karari 2026-12-16): kar hedefi YOK; komisyon dahil
-  -$20 net zarar veya 24 saat dolunca kapanis. Boyutlandirma
-  1,5 ATR = $20 olacak sekilde aynen kalir.
-- Max tutma 24 saat (Patron karari 2026-12-14; 20 dk cok azdi).
+- Cikis (Patron karari 2026-12-24): STOP YOK, tam kar hedefi YOK;
+  fiyat giristen lehte +5 ATR'ye (giris anindaki 1H ATR) dokunursa
+  pozisyonun %50'si o seviyeden kapanir (kismi kar), kalan %50
+  60 saat dolunca veya likidasyonda kapanir. Kismi kar bir kez olur.
+  Boyutlandirma 1,5 ATR = $20 olacak sekilde aynen kalir.
+- Max tutma 60 saat (Patron karari 2026-12-19 stopsuz60 denemesi).
 - Risk: islem basina sabit $20, kaldirac 3x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
@@ -54,9 +56,10 @@ Canli bot.py'den farklar (bilincli, backtest sadakati icin):
   2026-12-10: trend_15m/ob/funding/OI verisi panele YAZILIYOR ama
   filtre olarak KULLANILMIYOR — sadece 44 modulun gercek veriyle
   oy vermesi icin (Patron'un istegi). Alim-satim karari degismedi.
-- Stop sabit dolar: -$20 net (komisyon dahil); kar hedefi yok.
-  Max tutma 24 saat.
-- Sinyal/trend donusuyle kapanis YOK; cikis -$20 / 24 saat.
+- Stop YOK, tam kar hedefi yok; +5 ATR'de %50 kismi kar.
+  Max tutma 60 saat.
+- Sinyal/trend donusuyle kapanis YOK; cikis kismi kar sonrasi
+  likidasyon / 60 saat.
 - Evren (Patron tasarimi 2026-12-13): OKX siniflandirmasiyla (instCategory
   == "1") tum kripto USDT-SWAP coinleri, hacim siniri yok. Kripto-disi
   perplar (hisse/ETF/emtia; bloklist yedek) izleme listesinde kalir.
@@ -119,10 +122,10 @@ GATES_ENABLED = True           # Patron karari 2026-12-16: kapilar geri acildi (
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
-# --- Patron tasarimi: butun coinler, TP yok / -$20 -------------------
-# Patron'un karari: eski sistem gibi butun kripto coinler analiz edilsin,
-# kac islem olursa olsun. 2026-12-16 karariyla +$50 kar hedefi
-# kaldirildi; islem sadece -$20 zararda veya 24 saat dolunca kapanir.
+# --- Patron tasarimi: butun coinler, stop yok, kismi kar ------------
+# Patron'un karari: butun kripto coinler analiz edilsin, kac islem
+# olursa olsun. Stop yok, tam kar hedefi yok (2026-12-16/19);
+# +5 ATR'de %50 kismi kar (2026-12-24), kalan 60 saat/likidasyon.
 # Pozisyon limiti: max 30 acik pozisyon (Patron 2026-12-14), tur basina
 # en fazla 10 yeni giris, toplam marjin equity'yi gecemez.
 # Boyutlandirma (backtest_patron1 sonrasi A tipi): notional, 1.5
@@ -131,8 +134,13 @@ STATE_FILENAME = "state_g20v.json"
 # 0.6 ATR) backtestte felaket cikti: dar stop gurultuye takiliyor,
 # ucretler hesabi eritiyor. Stop fiyati komisyon dahil NET -$20
 # verecek sekilde hesaplanir.
-TP_ENABLED = False  # Patron karari 2026-12-16: +$50 kar hedefi kaldirildi
+TP_ENABLED = False  # tam kar hedefi yok; yerine kismi kar (asagida)
 TP_USD = 50.0       # yalnizca TP yeniden acilirsa kullanilacak referans
+PARTIAL_ATR = 5.0   # Patron karari 2026-12-24: +5 ATR lehte dokunusta
+PARTIAL_FRAC = 0.5  # pozisyonun %50'si kapanir, kalan 60sa kosar
+# Test (2026-12-24): +5 ATR %50 toplam +$21.093 (baz +$21.850'in
+# $757 altinda, 2/4 pencere) ama maxDD %56,7->%37,5, boga
+# -$5.151->-$2.694. Kanitlanmis ustunluk degil, risk tercihi.
 SL_USD = 20.0  # yalnizca boyutlandirma referansi; stop YOK (2026-12-19)
 STOP_ENABLED = False  # -$20 stop kaldirildi, stopsuz 60sa denemesi
 LIQ_PCT = 0.328  # 3x izole marj: ~%32,8 ters harekette likidasyon (2026-12-20 testi)
@@ -173,8 +181,8 @@ UNIVERSE_REFRESH_MINUTES = 60
 # p*_universe.non_crypto_blocked birlesimi (147 sembol) — hisse/ETF/
 # emtia/forex perpetual'lari. Bloklistteki coinler izleme listesine
 # duser, yeni giris alamaz. ACIK POZISYONLAR bu filtreye takilmaz:
-# run_cycle() acik pozisyonlari evrenden bagimsiz yonetir (SL/
-# max sure; trend donusu kapanisi kaldirildi); bloklanan coinlerdeki pozisyonlar da
+# run_cycle() acik pozisyonlari evrenden bagimsiz yonetir
+# (likidasyon/kismi kar/60sa); bloklanan coinlerdeki pozisyonlar da
 # yonetilmeye devam eder, silinmez, terk edilmez, zorla kapatilmaz.
 UNIVERSE_TOP_N = 0  # 0 = sinir yok, butun kripto coinler (Patron tasarimi 2026-12-13)
 NON_CRYPTO_BLOCKLIST = frozenset({
@@ -1199,7 +1207,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; kar hedefi yok (Patron karari 2026-12-16), STOP YOK (Patron karari 2026-12-19 stopsuz 60sa denemesi), cikis likidasyon (~%32,8 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%32,8 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1246,7 +1254,7 @@ def default_state() -> dict:
         "entered_candles": {},
         # Kapanis yoneticisi (close_position modulu): her tur calisir,
         # kontrol edilen pozisyon sayisi + kapanis nedenleri gercek veridir.
-        "close_manager": {"checked": 0, "closed": 0, "reasons": {}, "updated_at": None},
+        "close_manager": {"checked": 0, "closed": 0, "partials": 0, "reasons": {}, "updated_at": None},
         "market": [],
         "universe": {
             "total": 0,
@@ -1273,8 +1281,10 @@ def default_state() -> dict:
             "max_leverage": LEVERAGE,
             "leverage": LEVERAGE,
             "stop_loss": "YOK (stopsuz 60sa denemesi)",
-            "take_profit": "yok (Patron karari 2026-12-16)",
+            "take_profit": "tam TP yok; +5 ATR'de %50 kismi kar (2026-12-24)",
             "tp_enabled": TP_ENABLED,
+            "partial_atr": PARTIAL_ATR,
+            "partial_frac": PARTIAL_FRAC,
             "stop_loss_usd": None,
             "stop_enabled": STOP_ENABLED,
             "liquidation_pct": LIQ_PCT * 100,
@@ -1414,7 +1424,59 @@ def load_state(path: Path) -> dict:
                         if _p["direction"] == "LONG" \
                         else _p["entry"] * (1 + LIQ_PCT)
                     _p["liquidation_price"] = _round_sig(_liq)
-                    _p["stop_loss"] = _p["liquidation_price"]
+                    # Stop ileride geri gelirse bu blok onu sessizce
+                    # silmesin: stop_loss yalnizca stopsuz duzende
+                    # likidasyon fiyatina esitlenir.
+                    if not STOP_ENABLED:
+                        _p["stop_loss"] = _p["liquidation_price"]
+                # Kismi kar alanlari (2026-12-24): eski pozisyonlarda
+                # yok. Giris ATR'si kayitli degil; boyutlandirma
+                # formulunden geri hesaplanir (notional, size_scale
+                # oncesi degeriyle): 20/notional = 1,5*ATR/entry +
+                # komisyon. Tavanlara takilmis pozisyonda tahmin
+                # sapabilir; kaynak alani bunu acikca isaretler.
+                if not isinstance(_p.get("partial_done"), bool):
+                    _p["partial_done"] = False
+                if not _finite(_p.get("partial_pnl")):
+                    _p["partial_pnl"] = 0.0
+                if not _finite(_p.get("orig_notional")) \
+                        or _p.get("orig_notional", 0) <= 0:
+                    _p["orig_notional"] = _p.get("notional")
+                if not _finite(_p.get("orig_qty")) \
+                        or _p.get("orig_qty", 0) <= 0:
+                    _p["orig_qty"] = _p.get("qty")
+                if not _finite(_p.get("orig_margin")) \
+                        or _p.get("orig_margin", 0) <= 0:
+                    _p["orig_margin"] = _p.get("margin")
+                if not _p["partial_done"] and not _finite(_p.get("partial_price")):
+                    _scale = _safe_float(_p.get("size_scale"), 1.0) or 1.0
+                    _orig_notional = (_p["notional"] / _scale
+                                      if _scale > 0 else _p["notional"])
+                    _atr_est = None
+                    if _orig_notional and _orig_notional > 0:
+                        _cand = (_p["entry"]
+                                 * (ATR_RISK_USD / _orig_notional
+                                    - FEE_RATE_ROUNDTRIP) / ATR_MULT)
+                        if _finite(_cand) and _cand > 0:
+                            _atr_est = _cand
+                    if _atr_est:
+                        _mult = 1 if _p["direction"] == "LONG" else -1
+                        _p["atr_entry"] = _round_sig(_atr_est)
+                        _p["partial_price"] = _round_sig(
+                            _p["entry"] + _mult * PARTIAL_ATR * _atr_est)
+                        _p["partial_atr_source"] = "tahmini-boyut"
+                    else:
+                        _p["atr_entry"] = None
+                        _p["partial_price"] = None
+                        _p["partial_atr_source"] = "yok"
+                # MFE/MAE kaydi eski pozisyonlarda yok; gecmis uc
+                # hareket bilinmez, uydurulmaz. Sayac paket
+                # yuklemesinden itibaren isler (excursion_since).
+                for _k in ("mfe_pct", "mae_pct", "mfe_atr", "mae_atr"):
+                    if not _finite(_p.get(_k)):
+                        _p[_k] = 0.0
+                if not isinstance(_p.get("excursion_since"), str):
+                    _p["excursion_since"] = now_iso()
                 if not _finite(_p.get("unrealized_pnl")):
                     _p["unrealized_pnl"] = 0.0
                 if not _finite(_p.get("unrealized_pnl_pct")):
@@ -1659,8 +1721,8 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         log(f"  {symbol}: equity <= 0 (${equity:,.2f}), islem acilmadi.")
         return None
     # Patron tasarimi A boyutlandirma: notional, 1.5 ATR'lik hareket
-    # ~ATR_RISK_USD ($20) edecek sekilde secilir. SL -$20 (~1.5 ATR);
-    # kar hedefi yok (Patron karari 2026-12-16).
+    # ~ATR_RISK_USD ($20) edecek sekilde secilir (boyut referansi;
+    # stop yok, tam kar hedefi yok, +5 ATR'de %50 kismi kar).
     effective_risk_pct = sl_dist / entry + FEE_RATE_ROUNDTRIP
     notional = ATR_RISK_USD / effective_risk_pct
     # Notional tavani: komisyon SL_USD'yi yemesin, marjin tek pozisyonda
@@ -1713,6 +1775,10 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
     else:
         tp = None
     qty = notional / entry
+    # Kismi kar seviyesi: giris anindaki 1H ATR (sl_dist = 1,5 ATR).
+    atr_entry = sl_dist / ATR_MULT
+    _mult = 1 if direction == "LONG" else -1
+    partial_price = entry + _mult * PARTIAL_ATR * atr_entry
     pos = {
         "symbol": symbol,
         "instId": inst_id,
@@ -1735,12 +1801,73 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         "funding_paid": 0.0,
         "funding_periods": 0,
         "size_scale": round(size_scale, 4),
+        "atr_entry": _round_sig(atr_entry),
+        "partial_price": _round_sig(partial_price),
+        "partial_done": False,
+        "partial_pnl": 0.0,
+        "partial_at": None,
+        "partial_atr_source": "giris",
+        "orig_notional": round(notional, 2),
+        "orig_qty": round(qty, 6),
+        "orig_margin": round(margin, 2),
+        # Hata olcumu (2026-12-24): bot kendi kendine ogrenmez;
+        # giris kosullari ve lehte/aleyhte en uc hareket kaydedilir
+        # ki kayip desenleri sonradan olculebilsin. Yeni yasak
+        # kurali degil, sadece kayit.
+        "entry_adx_4h": signal.get("adx_4h"),
+        "entry_volume_ratio": signal.get("volume_ratio"),
+        "entry_breakout_dist_atr": (
+            round(((entry - signal["breakout_high"]) / atr_entry
+                   if direction == "LONG"
+                   else (signal["breakout_low"] - entry) / atr_entry), 4)
+            if atr_entry > 0 and _finite(signal.get("breakout_high"))
+            and _finite(signal.get("breakout_low")) else None),
+        "mfe_pct": 0.0,
+        "mae_pct": 0.0,
+        "mfe_atr": 0.0,
+        "mae_atr": 0.0,
+        "excursion_since": now_iso(),
     }
     state["open_positions"].append(pos)
     log(f"  ACILDI {symbol} {direction} giris={entry} qty={qty:.4f} "
         f"notional=${notional:,.0f} marjin=${margin:,.0f} LIK={sl:.4g} "
-        f"TP={'YOK' if tp is None else format(tp, '.4g')}")
+        f"KISMI={partial_price:.4g} (+5 ATR %50)")
     return pos
+
+
+def partial_close(state: dict, pos: dict) -> float:
+    """+5 ATR seviyesinde pozisyonun %50'sini kapat (bir kez).
+
+    Kapanan yari seviye fiyatindan islenir (backtestle ayni);
+    komisyon kapanan notional uzerinden kesilir, kalan yarinin
+    komisyonu tam kapanista kesilir (toplam yine %0,10).
+    Gerceklesen kismi PnL bakiyeye hemen islenir; omurluk sayac
+    artmaz (islem henuz kapanmadi), tam kapanis PnL'ine eklenir.
+    Donus: gerceklesen kismi PnL."""
+    entry = pos["entry"]
+    mult = 1 if pos["direction"] == "LONG" else -1
+    level = pos["partial_price"]
+    closed_notional = pos["notional"] * PARTIAL_FRAC
+    gross = (level - entry) / entry * mult * closed_notional
+    fee = closed_notional * FEE_RATE_ROUNDTRIP
+    pnl = round(gross - fee, 2)
+    # Atomik: once hesap, sonra bakiye + pozisyon birlikte guncellenir.
+    _new_balance = round(float(state["balance"]) + pnl, 2)
+    _daily = state.get("daily_pnl", 0.0)
+    if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
+        _daily = round((_safe_float(_daily, 0.0)) + pnl, 2)
+    state["balance"] = _new_balance
+    state["daily_pnl"] = _daily
+    pos["notional"] = round(pos["notional"] - closed_notional, 2)
+    pos["qty"] = round(pos["qty"] * (1 - PARTIAL_FRAC), 6)
+    pos["margin"] = round(pos["notional"] / LEVERAGE, 2)
+    pos["partial_done"] = True
+    pos["partial_pnl"] = pnl
+    pos["partial_at"] = now_iso()
+    log(f"  KISMI KAR {pos['symbol']} {pos['direction']} seviye={level} "
+        f"%{PARTIAL_FRAC * 100:.0f} kapandi PnL=${pnl:,.2f}; "
+        f"kalan notional=${pos['notional']:,.2f}")
+    return pnl
 
 
 def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> dict:
@@ -1749,9 +1876,14 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
     gross = (exit_price - entry) / entry * direction_mult * pos["notional"]
     fee = pos["notional"] * FEE_RATE_ROUNDTRIP
     funding = _safe_float(pos.get("funding_paid"), 0.0)
-    pnl = gross - fee - funding
+    # Kalan yarinin sonucu; likidasyonda kayip kalan marjla sinirli,
+    # once alinmis kismi kar bu tavandan etkilenmez.
+    rest_pnl = gross - fee - funding
     if reason == "LIKIDASYON":
-        pnl = max(pnl, -_safe_float(pos.get("margin"), 0.0))  # kayip marjla sinirli
+        rest_pnl = max(rest_pnl, -_safe_float(pos.get("margin"), 0.0))
+    partial_pnl = _safe_float(pos.get("partial_pnl"), 0.0) \
+        if pos.get("partial_done") else 0.0
+    pnl = rest_pnl + partial_pnl
     # Atomik kapanis: once her sey hesaplanir; bakiye en son islenir.
     # Eksik alan/bozuk sayac hata verirse bakiye tekrar tekrar
     # islenmez, pozisyon da yarim kapanmis kalmaz.
@@ -1761,17 +1893,29 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
         "direction": pos["direction"],
         "entry": entry,
         "exit": round(exit_price, 8),
-        "qty": pos["qty"],
-        "notional": pos["notional"],
+        "qty": _safe_float(pos.get("orig_qty"), pos["qty"]),
+        "notional": _safe_float(pos.get("orig_notional"), pos["notional"]),
         "leverage": pos.get("leverage", LEVERAGE),
         "pnl": round(pnl, 2),
-        "pnl_pct": round(pnl / pos["margin"] * 100, 2) if pos["margin"] else 0.0,
+        "pnl_pct": round(pnl / _safe_float(pos.get("orig_margin"), pos["margin"]) * 100, 2) if _safe_float(pos.get("orig_margin"), pos["margin"]) else 0.0,
         "reason": reason,
         "opened_at": pos.get("opened_at") or now_iso(),
         "closed_at": now_iso(),
         "closed_at_ms": int(time.time() * 1000),
         "hold_seconds": hold_s,
         "funding_paid": round(funding, 2),
+        "partial_done": bool(pos.get("partial_done")),
+        "partial_price": pos.get("partial_price"),
+        "partial_pnl": round(partial_pnl, 2),
+        "partial_at": pos.get("partial_at"),
+        "atr_entry": pos.get("atr_entry"),
+        "entry_adx_4h": pos.get("entry_adx_4h"),
+        "entry_volume_ratio": pos.get("entry_volume_ratio"),
+        "entry_breakout_dist_atr": pos.get("entry_breakout_dist_atr"),
+        "mfe_pct": pos.get("mfe_pct"),
+        "mae_pct": pos.get("mae_pct"),
+        "mfe_atr": pos.get("mfe_atr"),
+        "mae_atr": pos.get("mae_atr"),
     }
     lt = state.get("lifetime") if isinstance(state.get("lifetime"), dict) else {}
     _lt_new = {
@@ -1782,10 +1926,13 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
         "short_trades": _safe_int(lt.get("short_trades")) + (0 if pos["direction"] == "LONG" else 1),
         "realized_pnl": round((_safe_float(lt.get("realized_pnl"), 0.0)) + pnl, 2),
     }
-    _new_balance = round(float(state["balance"]) + pnl, 2)
+    # Kismi kar bakiyeye/gunluk PnL'e partial_close aninda islendi;
+    # burada yalnizca kalan yarinin sonucu eklenir (cift sayim yok).
+    # Omurluk realized_pnl ise toplam PnL'i bir kez alir (yukarida).
+    _new_balance = round(float(state["balance"]) + rest_pnl, 2)
     _daily = state.get("daily_pnl", 0.0)
     if state.get("daily_date") == datetime.now(timezone.utc).date().isoformat():
-        _daily = round((_safe_float(_daily, 0.0)) + pnl, 2)
+        _daily = round((_safe_float(_daily, 0.0)) + rest_pnl, 2)
     # Buradan sonra hata verebilecek hesap yok; hepsi birlikte uygulanir.
     state["balance"] = _new_balance
     state["lifetime"] = _lt_new
@@ -1803,15 +1950,16 @@ def close_position(state: dict, pos: dict, exit_price: float, reason: str) -> di
 
 
 def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
-    """Acik pozisyonlari SL ve max sure (24 saat) ile kontrol et.
-    (Kar hedefi yok: Patron karari 2026-12-16; cikis -$20/24 saat.
-    TP_ENABLED=False iken eski pozisyonlardaki take_profit degeri
-    korunur ama asla tetiklemez.)
+    """Acik pozisyonlari likidasyon, kismi kar ve max sure (60 saat)
+    ile kontrol et. (STOP/tam TP yok; +5 ATR'de %50 kismi kar,
+    Patron karari 2026-12-24. TP_ENABLED=False iken eski
+    pozisyonlardaki take_profit degeri korunur ama tetiklemez.)
     Kontrol edilen pozisyon sayisi + kapanis nedenleri state['close_manager']
     alanina yazilir; paneldeki close_position modulu bu gercek veriden
     beslenir (sahte oy yok)."""
     checked = 0
     closed = 0
+    partials = 0
     price_missing_run = 0
     reasons: dict[str, int] = {}
     for pos in list(state["open_positions"]):
@@ -1826,7 +1974,7 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             pm["last_symbol"] = pos.get("symbol")
             _age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
             if _age_min >= MAX_HOLD_MINUTES:
-                # Fiyat yokken kapanis fiyati uydurulmaz; ama 24 saat
+                # Fiyat yokken kapanis fiyati uydurulmaz; ama 60 saat
                 # asimi gorunur isaretlenir (panel uyarisi + log).
                 pos["overdue_no_price"] = True
                 log(f"  {pos.get('symbol')}: 60 saat doldu ama fiyat yok; "
@@ -1868,26 +2016,47 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             - pos["notional"] * FEE_RATE_ROUNDTRIP
             - _safe_float(pos.get("funding_paid"), 0.0), 2)
         pos["unrealized_pnl_pct"] = round(pos["unrealized_pnl"] / pos["margin"] * 100, 2) if pos["margin"] else 0.0
+        # MFE/MAE: acikken gorulen en lehte / en aleyhte hareket
+        # (1m mum uclari + anlik fiyat). Sadece olcum kaydi; cikis
+        # kararini degistirmez.
+        if pos["direction"] == "LONG":
+            _fav = (high - pos["entry"]) / pos["entry"] * 100
+            _adv = (pos["entry"] - low) / pos["entry"] * 100
+        else:
+            _fav = (pos["entry"] - low) / pos["entry"] * 100
+            _adv = (high - pos["entry"]) / pos["entry"] * 100
+        pos["mfe_pct"] = round(max(_safe_float(pos.get("mfe_pct"), 0.0), _fav), 4)
+        pos["mae_pct"] = round(max(_safe_float(pos.get("mae_pct"), 0.0), _adv), 4)
+        _atr_e = _safe_float(pos.get("atr_entry"), 0.0)
+        if _atr_e and _atr_e > 0:
+            pos["mfe_atr"] = round(pos["mfe_pct"] / 100 * pos["entry"] / _atr_e, 4)
+            pos["mae_atr"] = round(pos["mae_pct"] / 100 * pos["entry"] / _atr_e, 4)
 
-        # SL (ve TP aciksa TP) — 1m mumlar kronolojik islenir; ilk
-        # dokunulan seviye gecerli olur. Ayni mumda ikisi de
-        # dokunulmussa muhafazakar SL onceligi uygulanir ve loglanir.
-        # TP_ENABLED=False ise TP hic kontrol edilmez.
+        # Likidasyon + kismi kar — 1m mumlar kronolojik islenir.
+        # Ayni mumda ikisi de dokunulmussa muhafazakar likidasyon
+        # onceligi (backtestte de likidasyon once kontrol edilir).
+        # Kismi kar dokunusu pozisyonu kapatmaz: yari kapanir,
+        # sonraki mumlarda kalan yari likidasyon icin izlenmeye
+        # devam eder. TP_ENABLED=False ise eski TP hic kontrol edilmez.
         _hit = None
-        # TP yeniden acilirsa bile take_profit=None olan (TP'siz
-        # donemde acilmis) pozisyonlar TypeError vermesin.
         _tp_price = pos.get("take_profit")
         _tp_on = TP_ENABLED and _tp_price is not None
+        _partial_price = pos.get("partial_price") \
+            if not pos.get("partial_done") else None
+        if not _finite(_partial_price):
+            _partial_price = None
         for _c in info.get("candles") or []:
             if pos["direction"] == "LONG":
                 _sl = _c["low"] <= pos["stop_loss"]
                 _tp = _tp_on and _c["high"] >= _tp_price
+                _pp = _partial_price is not None and _c["high"] >= _partial_price
             else:
                 _sl = _c["high"] >= pos["stop_loss"]
                 _tp = _tp_on and _c["low"] <= _tp_price
-            if _sl and _tp:
-                log(f"  {pos.get('symbol')}: ayni 1m mumda TP+SL dokunusu; "
-                    f"muhafazakar SL onceligi.")
+                _pp = _partial_price is not None and _c["low"] <= _partial_price
+            if _sl and (_tp or _pp):
+                log(f"  {pos.get('symbol')}: ayni 1m mumda likidasyon + "
+                    f"lehte seviye dokunusu; muhafazakar likidasyon onceligi.")
                 _hit = "LIKIDASYON"
                 break
             if _sl:
@@ -1896,33 +2065,54 @@ def manage_open_positions(state: dict, price_by_inst: dict[str, dict]) -> None:
             if _tp:
                 _hit = "TAKE-PROFIT"
                 break
+            if _pp:
+                partial_close(state, pos)
+                partials += 1
+                _partial_price = None
+                # Kalan yari icin gerceklesmemis PnL'i tazele.
+                pos["unrealized_pnl"] = round(
+                    (last - pos["entry"]) / pos["entry"] * mult * pos["notional"]
+                    - pos["notional"] * FEE_RATE_ROUNDTRIP
+                    - _safe_float(pos.get("funding_paid"), 0.0), 2)
+                pos["unrealized_pnl_pct"] = round(
+                    pos["unrealized_pnl"] / pos["margin"] * 100, 2) \
+                    if pos["margin"] else 0.0
         if _hit is None:
-            # Mum verisi yoksa/anlik fiyat seviyeyi gectiyse ticker ile bak.
+            # Mumlarda dokunus yoksa ticker araligiyla bak (anlik fiyat
+            # seviyeyi gectiyse); sira bilinmedigi icin likidasyon
+            # yine once gelir. Kismi kar bu tur alindiysa
+            # _partial_price None oldugundan tekrar tetiklenmez.
             if pos["direction"] == "LONG":
                 if low <= pos["stop_loss"]:
                     _hit = "LIKIDASYON"
                 elif _tp_on and high >= _tp_price:
                     _hit = "TAKE-PROFIT"
+                elif _partial_price is not None and high >= _partial_price:
+                    partial_close(state, pos)
+                    partials += 1
             else:
                 if high >= pos["stop_loss"]:
                     _hit = "LIKIDASYON"
                 elif _tp_on and low <= _tp_price:
                     _hit = "TAKE-PROFIT"
+                elif _partial_price is not None and low <= _partial_price:
+                    partial_close(state, pos)
+                    partials += 1
         if _hit == "LIKIDASYON":
             _close(pos, pos["stop_loss"], "LIKIDASYON")
             continue
         if _hit == "TAKE-PROFIT":
             _close(pos, _tp_price, "TAKE-PROFIT")
             continue
-        # Patron karari 2026-12-16: cikis sadece -$20 / 24 saat.
-        # (4H trend donusu cikisi kaldirildi.)
-        # Max tutma suresi
+        # Max tutma suresi: kismi kar bu tur alindiysa bile kalan
+        # yari 60 saat dolmussa ayni turda kapanir (backtest sirasi).
         age_min = (time.time() * 1000 - pos["opened_at_ms"]) / 60_000
         if age_min >= MAX_HOLD_MINUTES:
             _close(pos, last, "MAX SURE (60sa)")
 
     # Kapanis yoneticisi bu tur calisti: gercek sayilari kaydet.
     state["close_manager"] = {"checked": checked, "closed": closed,
+                              "partials": partials,
                               "price_missing": price_missing_run,
                               "reasons": reasons, "updated_at": now_iso()}
 
@@ -1998,7 +2188,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
     """Acik pozisyonlarin anlik fiyatini + 1m high/low araligini cek.
 
     Evren taramasindan bagimsizdir: evren cekimi basarisiz olsa bile
-    SL/24 saat kontrolu bu fiyatlarla yapilir. Fiyati alinamayan
+    likidasyon/kismi kar/60sa kontrolu bu fiyatlarla yapilir. Fiyati alinamayan
     pozisyon price_by_inst'a girmez; manage_open_positions sayacla
     kaydeder (price_missing)."""
     price_by_inst: dict[str, dict] = {}
@@ -2048,7 +2238,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
             time.sleep(0.10)
         except Exception as e:  # noqa: BLE001
             if ticker is not None:
-                # Mum cekimi patlasa bile ticker ile SL/24sa kontrolu
+                # Mum cekimi patlasa bile ticker ile likidasyon/60sa kontrolu
                 # yapilir; pozisyon tamamen kor kalmaz.
                 log(f"  {inst_id}: mum alinamadi ({e}); ticker fiyatiyla "
                     f"kontrol edilecek.")
@@ -2065,7 +2255,7 @@ def fetch_open_position_prices(state: dict) -> dict[str, dict]:
 def manage_positions_only(state: dict) -> None:
     """Evren cekilemediginde: sadece acik pozisyonlari yonet.
 
-    Yeni giris acilmaz, tarama yapilmaz; SL/24 saat kontrolu,
+    Yeni giris acilmaz, tarama yapilmaz; likidasyon/kismi kar/60sa,
     istatistik ve equity gecmisi guncellenir. State kaydini cagiran
     yapar."""
     check_daily_reset(state)
@@ -2471,7 +2661,7 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         universe_ok = False
         # Evren yok diye acik pozisyonlar yonetimsiz kalmasin:
-        # fiyatlari cekip SL/24 saat kontrolu yap, state'i kaydet.
+        # fiyatlari cekip likidasyon/kismi kar/60sa kontrolu yap, kaydet.
         log(f"Evren cekilemedi: {e} — pozisyon yonetimi yine de yapiliyor.")
         coins = []
         try:
