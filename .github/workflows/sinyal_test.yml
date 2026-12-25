@@ -1,0 +1,25 @@
+name: Sinyal Testi
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python3 sinyal_test.py --days 180
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sinyal-sonuclari
+          path: |
+            sinyal_ozet.md
+            sinyal_olaylari.csv
