@@ -5,14 +5,10 @@
   "market_type": "USDT perpetual (SWAP)",
   "timeframe": "1H",
   "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%32,8 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
-  "updated_at": "2026-12-28T11:12:59.426728Z",
+  "updated_at": "2026-12-28T11:16:45.396643Z",
   "balance": 10017.82,
   "equity": 9796.26,
   "equity_history": [
-    {
-      "t": "2026-12-26T17:37:59.030008Z",
-      "equity": 9735.01
-    },
     {
       "t": "2026-12-26T17:43:04.695226Z",
       "equity": 9727.13
@@ -2008,6 +2004,10 @@
     {
       "t": "2026-12-28T11:12:59.416182Z",
       "equity": 9796.26
+    },
+    {
+      "t": "2026-12-28T11:16:45.396617Z",
+      "equity": 9796.26
     }
   ],
   "total_pnl": -203.74,
@@ -3444,9 +3444,9 @@
     }
   ],
   "price_missing": {
-    "count": 0,
-    "last_at": null,
-    "last_symbol": null
+    "count": 15,
+    "last_at": "2026-12-28T11:16:45.396273Z",
+    "last_symbol": "TRUTH"
   },
   "lifetime": {
     "total_trades": 14,
@@ -16564,12 +16564,12 @@
   },
   "entered_candles": {},
   "close_manager": {
-    "checked": 15,
+    "checked": 0,
     "closed": 0,
     "partials": 0,
-    "price_missing": 0,
+    "price_missing": 15,
     "reasons": {},
-    "updated_at": "2026-12-28T11:11:03.269552Z"
+    "updated_at": "2026-12-28T11:16:45.396279Z"
   },
   "market": [
     {
@@ -31523,7 +31523,7 @@
     "gross_win": 116.73,
     "gross_loss": 289.51,
     "trades_in_metrics": 14,
-    "updated_at": "2026-12-28T11:12:59.415931Z",
+    "updated_at": "2026-12-28T11:16:45.396364Z",
     "max_drawdown": 458.56,
     "max_drawdown_pct": 4.57,
     "peak_equity": 10035.96
