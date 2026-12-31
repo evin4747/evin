@@ -36,7 +36,7 @@ Strateji G20V (backtest9.py, 4 pencerede en iyi aday):
 - Max tutma 60 saat (Patron karari 2026-12-19 stopsuz60 denemesi).
 - Boyut referansi: 1,5 ATR hareketi ~$20 (bu STOP/RISK DEGILDIR;
   stop yok, tek islem kaybi likidasyonda marja kadar buyuyebilir),
-  kaldirac 3x, max 30 acik pozisyon,
+  kaldirac 1,5x, max 30 acik pozisyon,
   işlem ücreti varsayımı gidiş-dönüş %0,10, başlangıç $10.000.
 - Günlük zarar limiti YOK.
 
@@ -101,7 +101,7 @@ TIMEOUT = 10
 
 # --- Sabitler ---------------------------------------------------------
 START_BALANCE = 10_000.0
-LEVERAGE = 3                   # 2026-12-20 testi: ayni notional, 3x (marjin = notional / LEVERAGE)
+LEVERAGE = 1.5                 # Patron karari 2026-12-31: 3x -> 1,5x (marjin = notional / LEVERAGE)
 DAILY_MAX_LOSS_PCT = 0.0       # %0 = günlük limit YOK (Patron 2026-12-08: "günlük limit yok hep çalışsın")
 MAX_OPEN_POSITIONS = 30  # Patron karari 2026-12-14: 20'den 30'a cikarildi
 MAX_HOLD_MINUTES = 3600        # Patron karari 2026-12-19: stopsuz 60 saat paper denemesi
@@ -121,7 +121,7 @@ VOL_MULT = 1.5                 # kırılım mumu hacmi >= 1,5x ort. hacim
 WARMUP_BARS = 60               # sinyal icin en az mum sayisi (50 mum kirilim + tampon)
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
-GATES_ENABLED = True           # Patron karari 2026-12-16: kapilar geri acildi (0,9 esik)
+GATES_ENABLED = False          # Patron karari 2026-12-31: kapilar kaldirildi, giris engellenmez
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
@@ -146,7 +146,7 @@ PARTIAL_FRAC = 0.5  # pozisyonun %50'si kapanir, kalan 60sa kosar
 # -$5.151->-$2.694. Kanitlanmis ustunluk degil, risk tercihi.
 SL_USD = 20.0  # yalnizca boyutlandirma referansi; stop YOK (2026-12-19)
 STOP_ENABLED = False  # -$20 stop kaldirildi, stopsuz 60sa denemesi
-LIQ_PCT = 0.328  # 3x izole marj: ~%32,8 ters harekette likidasyon (2026-12-20 testi)
+LIQ_PCT = 0.661  # 1,5x izole marj: ~%66,1 ters harekette likidasyon (Patron karari 2026-12-31)
 FUNDING_RATE_8H = 0.0001  # 8 saatte bir %0,01 aleyhe (muhafazakar model)
 FUNDING_INTERVAL_MIN = 480
 ATR_RISK_USD = 20.0  # boyut referansi: 1.5 ATR hareket ~$20 (STOP/RISK DEGIL)
@@ -1223,7 +1223,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%32,8 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari aktif (0,9). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%66,1 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari kaldirildi (Patron karari 2026-12-31). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,

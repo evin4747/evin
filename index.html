@@ -475,7 +475,7 @@ function renderRisk(d,equity){
  const marginPct=equity?usedMargin/equity*100:0;
  const mc=marginPct>=90?'var(--red)':marginPct>=60?'var(--gold)':'var(--green)';
  $('riskSub').textContent=dayLimit>0?('Limit −'+dayLimit.toFixed(1)+'%'):'LİMİT YOK · HEP ÇALIŞIYOR';
- $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${esc(r.max_open_positions||30)}</b></div><div class="coin"><span class="muted">Boyut referansı</span><b>$${esc(r.risk_per_trade_usd||20)} (stop yok, likidasyon ~%32,8)</b></div><div class="coin"><span class="muted">Kaldıraç / Stop / Kısmi kâr</span><b>${esc(r.leverage||3)}x · STOP YOK · +${esc(r.partial_atr||5)} ATR'de %${Math.round((r.partial_frac||0.5)*100)} kısmi</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||3600)>=180?Math.round((r.max_hold_minutes||3600)/60)+' sa':(r.max_hold_minutes||3600)+' dk'}</b></div>`;
+ $('riskBox').innerHTML=`<div class="coin"><span class="muted">Günün başlangıç özsermayesi</span><b>${money(ds)}</b></div><div class="coin"><span class="muted">Bugünkü değişim</span><b class="${ch>=0?'green':'red'}">${pct(ch)}</b></div>${dayLimit>0?`<div class="bar"><i style="width:${used}%;background:${c}"></i></div><div class="muted">Günlük limitin %${used.toFixed(0)}'i kullanıldı</div>`:`<div class="muted">Günlük limit yok — bot zararda da durmadan çalışıyor.</div>`}<div class="coin" style="margin-top:8px"><span class="muted">Kullanılan marjin</span><b>${money(usedMargin)} (%${marginPct.toFixed(1)})</b></div><div class="bar"><i style="width:${Math.min(100,marginPct)}%;background:${mc}"></i></div><div class="coin"><span class="muted">Açık pozisyon</span><b>${(d.open_positions||[]).length} / ${esc(r.max_open_positions||30)}</b></div><div class="coin"><span class="muted">Boyut referansı</span><b>$${esc(r.risk_per_trade_usd||20)} (stop yok, likidasyon ~%66,1)</b></div><div class="coin"><span class="muted">Kaldıraç / Stop / Kısmi kâr</span><b>${esc(r.leverage||1.5)}x · STOP YOK · +${esc(r.partial_atr||5)} ATR'de %${Math.round((r.partial_frac||0.5)*100)} kısmi</b></div><div class="coin"><span class="muted">Max tutma</span><b>${(r.max_hold_minutes||3600)>=180?Math.round((r.max_hold_minutes||3600)/60)+' sa':(r.max_hold_minutes||3600)+' dk'}</b></div>`;
 }
 function drawEquityCurve(d){
  const h=equityHistory(d),svg=$('eqsvg');
@@ -754,7 +754,7 @@ const NS_PILLS=[
   {t:'ÇİFT YÖN', a:-Math.PI/2-0.4, c:'#f59e0b'},
   {t:'39 MODÜL', a:-Math.PI/2+0.4, c:'#f59e0b'},
   {t:'SİNYAL', a:-Math.PI/4, c:'#3b82f6'},
-  {t:'3x KALDIRAÇ', a:0, c:'#3b82f6'},
+  {t:'1,5x KALDIRAÇ', a:0, c:'#3b82f6'},
   {t:'STOPSUZ 60SA · KISMİ KÂR', a:Math.PI/4, c:'#3b82f6'},
   {t:'BTC FİLTRE', a:Math.PI/2, c:'#3b82f6'},
   {t:'60 SA · MAX 30', a:Math.PI*3/4, c:'#10b981'},
@@ -881,7 +881,7 @@ function renderEdgeDecision(d){
    <div class="drow"><span class="dl">SHORT</span><b class="red">${shorts} · %${(shorts/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${shorts/tot*100}%;background:var(--red)"></i></div>
    <div class="drow"><span class="dl">BEKLE</span><b>${waits} · %${(waits/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${waits/tot*100}%;background:var(--muted)"></i></div>
    <div class="drow"><span class="dl">FİLTRELENEN</span><b>${filtered} · %${(filtered/tot*100).toFixed(1)}</b></div><div class="bar"><i style="width:${filtered/tot*100}%;background:var(--gold)"></i></div>
-   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin (filtrelenenler hariç). İşlem kararı G20V kurallarıyla verilir: 1H 50 mum kırılımı, 4H trend onayı, LONG ADX≥35 / SHORT ADX≥17,5, hacim≥1,5x ve BTC günlük kapıları. 39 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
+   <div class="muted" style="margin-top:8px">Aktif sinyal: ${longs+shorts} / ${sigs.length} coin (filtrelenenler hariç). İşlem kararı G20V kurallarıyla verilir: 1H 50 mum kırılımı, 4H trend onayı, LONG ADX≥35 / SHORT ADX≥17,5, hacim≥1,5x. BTC günlük kapıları kaldırıldı. 39 modül bilgi amaçlı oy verir, kararı vermez.</div>`;
   const take=(longs+shorts)/tot, wait=waits/tot, exit=(d.open_positions||[]).length/((d.risk&&d.risk.max_open_positions)||30);
   const w=(label,val,col,note)=>`<div class="drow"><span class="dl">${label}</span><b style="color:${col}">${(val*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${Math.min(100,val*100)}%;background:${col}"></i></div><div class="muted" style="margin-bottom:6px">${note}</div>`;
   const trades=(d.recent_trades||[]).slice(0,5);
