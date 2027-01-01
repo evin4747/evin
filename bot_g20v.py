@@ -122,6 +122,7 @@ WARMUP_BARS = 60               # sinyal icin en az mum sayisi (50 mum kirilim + 
 GATE_ADX_MIN = 20.0            # BTC 1D ADX(14) >= 20
 VOL_GATE_MEDIAN_DAYS = 20      # BTC 1D ATR ortancasi penceresi (gun)
 GATES_ENABLED = False          # Patron karari 2026-12-31: kapilar kaldirildi, giris engellenmez
+INVERT_SIGNALS = True          # Patron karari 2027-01-01: iki sinyal de ters acilir
 VOL_GATE_FACTOR = 0.9          # volatilite kapisi: BTC 1D ATR > ortanca x 0,9 (2026-12-15 testi)
 STATE_FILENAME = "state_g20v.json"
 
@@ -1223,7 +1224,7 @@ def default_state() -> dict:
         "exchange": "OKX",
         "market_type": "USDT perpetual (SWAP)",
         "timeframe": BAR,
-        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%66,1 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari kaldirildi (Patron karari 2026-12-31). Sanal/paper.",
+        "strategy": "Patron tasarimi: butun kripto coinler, 1H kirlim (50 mum) + 4H trend + hacim 1,5x + 4H ADX LONG>=35/SHORT>=17,5 sinyali; STOP YOK, tam kar hedefi yok; +5 ATR lehte dokunusta %50 kismi kar (Patron karari 2026-12-24), kalan cikis likidasyon (~%66,1 ters, kayip marjla sinirli) veya 60 saat dolunca piyasa fiyatindan kapanis; max 30 pozisyon. BTC 1D kapilari kaldirildi (2026-12-31). Iki sinyal de ters acilir: LONG->SHORT, SHORT->LONG (Patron karari 2027-01-01). Sanal/paper.",
         "updated_at": now_iso(),
         "balance": START_BALANCE,
         "equity": START_BALANCE,
@@ -1770,7 +1771,11 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         margin = notional / LEVERAGE
         log(f"  {symbol}: marjin kismi, pozisyon %{size_scale * 100:.0f} "
             f"boyutla aciliyor (notional=${notional:,.0f}).")
-    direction = signal["signal"]  # LONG / SHORT
+    signal_direction = signal["signal"]  # LONG / SHORT
+    # Patron karari 2027-01-01: iki sinyal de ters acilir
+    # (LONG->SHORT, SHORT->LONG). Acik pozisyonlar etkilenmez.
+    direction = ("SHORT" if signal_direction == "LONG" else "LONG") \
+        if INVERT_SIGNALS else signal_direction
     # Stop fiyati NET -$20 verecek sekilde: kapanis PnL'i brut -
     # komisyon oldugu icin brut stop komisyon kadar kaydirilir.
     fee = notional * FEE_RATE_ROUNDTRIP
@@ -1834,7 +1839,7 @@ def open_position(state: dict, symbol: str, inst_id: str, signal: dict) -> dict 
         "entry_volume_ratio": signal.get("volume_ratio"),
         "entry_breakout_dist_atr": (
             round(((entry - signal["breakout_high"]) / atr_entry
-                   if direction == "LONG"
+                   if signal_direction == "LONG"
                    else (signal["breakout_low"] - entry) / atr_entry), 4)
             if atr_entry > 0 and _finite(signal.get("breakout_high"))
             and _finite(signal.get("breakout_low")) else None),
